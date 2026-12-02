@@ -268,6 +268,103 @@
                 </div>
             {% endfor %}
         </div>
+        <!-- BUSINESS EXPENSES -->
+        <div class="admin-photos admin-expenses" id="expenses">
+            <div class="admin-photos-heading">
+                <h2>Business expenses</h2>
+                <p>Record what the business spends money on. Only admins can see this.</p>
+            </div>
+
+            <div class="expense-totals">
+                <div class="expense-total">
+                    <span>This month</span>
+                    <strong>{{ expense_summary.month | money }}</strong>
+                    <small>{{ expense_summary.month_label }}</small>
+                </div>
+                <div class="expense-total">
+                    <span>This year</span>
+                    <strong>{{ expense_summary.year | money }}</strong>
+                    <small>{{ expense_summary.year_label }}</small>
+                </div>
+                <div class="expense-total">
+                    <span>All time</span>
+                    <strong>{{ expense_summary.all_time | money }}</strong>
+                    <small>{{ expenses | length }} expense{{ '' if expenses | length == 1 else 's' }}</small>
+                </div>
+            </div>
+
+            <form class="photo-upload-form expense-form" method="POST"
+                  action="{{ url_for('add_expense') }}">
+                <div class="detail-field">
+                    <label for="expense-amount">Amount ($)</label>
+                    <input id="expense-amount" type="text" name="Amount" inputmode="decimal"
+                           pattern="\$?[0-9,]+(\.[0-9]{1,2})?" placeholder="0.00" required>
+                </div>
+                <div class="detail-field">
+                    <label for="expense-description">What was it for?</label>
+                    <input id="expense-description" type="text" name="Description" maxlength="200"
+                           placeholder="e.g. Pressure washer hose and nozzles" required>
+                </div>
+                <div class="detail-field">
+                    <label for="expense-date">Date</label>
+                    <input id="expense-date" type="date" name="Date" value="{{ today }}" max="{{ today }}" required>
+                </div>
+                <button type="submit">Add expense</button>
+            </form>
+
+            {% if expense_error %}
+                <p class="admin-photo-empty">{{ expense_error }}</p>
+            {% endif %}
+
+            {% if expense_summary.by_month %}
+                <div class="admin-photo-group">
+                    <h3>Spent per month</h3>
+                    <table class="expense-table">
+                        <thead>
+                            <tr><th>Month</th><th>Expenses</th><th class="expense-amount">Total</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for month in expense_summary.by_month %}
+                                <tr>
+                                    <td>{{ month.label }}</td>
+                                    <td>{{ month.count }}</td>
+                                    <td class="expense-amount">{{ month.total | money }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% endif %}
+
+            <div class="admin-photo-group">
+                <h3>All expenses <small>({{ expenses | length }})</small></h3>
+                {% if expenses %}
+                    <table class="expense-table">
+                        <thead>
+                            <tr><th>Date</th><th>Description</th><th class="expense-amount">Amount</th><th><span class="visually-hidden">Delete</span></th></tr>
+                        </thead>
+                        <tbody>
+                            {% for expense in expenses %}
+                                <tr>
+                                    <td class="expense-date">{{ expense.Date }}</td>
+                                    <td>{{ expense.Description }}</td>
+                                    <td class="expense-amount">{{ expense.AmountCents | money }}</td>
+                                    <td class="expense-actions">
+                                        <form method="POST"
+                                              action="{{ url_for('delete_expense', expense_id=expense.ExpenseID) }}"
+                                              onsubmit="return confirm('Delete this expense? This cannot be undone.');">
+                                            <button type="submit" class="photo-delete-button">Delete</button>
+                                        </form>
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                {% else %}
+                    <p class="admin-photo-empty">No expenses yet.</p>
+                {% endif %}
+            </div>
+        </div>
     </main>
 
     <footer class="admin-footer">

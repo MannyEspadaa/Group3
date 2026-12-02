@@ -1723,3 +1723,118 @@ button:disabled {
         gap: 10px;
     }
 }
+
+/* ==============================
+   ADMIN BUSINESS EXPENSES
+   ============================== */
+
+.expense-totals {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    margin-bottom: 22px;
+}
+
+.expense-total {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 14px 16px;
+    background: rgb(20 45 80 / 6%);
+    border-radius: 10px;
+}
+
+.expense-total span {
+    color: #4a6070;
+    font-size: 13px;
+}
+
+.expense-total strong {
+    color: #243849;
+    font-size: 24px;
+    font-weight: 600;
+}
+
+.expense-total small {
+    color: #8296a4;
+    font-size: 12px;
+}
+
+.expense-form {
+    grid-template-columns: minmax(110px, 0.7fr) minmax(220px, 2fr) minmax(150px, 0.9fr) auto;
+}
+
+.expense-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+}
+
+.expense-table th,
+.expense-table td {
+    padding: 9px 8px;
+    border-bottom: 1px solid #edf2f5;
+    color: #243849;
+    text-align: left;
+    vertical-align: middle;
+}
+
+.expense-table th {
+    color: #708493;
+    font-size: 12px;
+    font-weight: 400;
+}
+
+.expense-table tbody tr:last-child td {
+    border-bottom: none;
+}
+
+.expense-table .expense-amount {
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.expense-table .expense-date {
+    white-space: nowrap;
+    color: #4a6070;
+}
+
+.expense-table .expense-actions {
+    width: 1%;
+    text-align: right;
+}
+
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+    .expense-form {
+        grid-template-columns: 1fr 1fr;
+    }
+}
+
+@media (max-width: 650px) {
+    .expense-totals {
+        grid-template-columns: 1fr;
+    }
+
+    .expense-form {
+        grid-template-columns: 1fr;
+    }
+
+    .expense-table {
+        font-size: 13px;
+    }
+
+    .expense-table th,
+    .expense-table td {
+        padding: 8px 4px;
+    }
+}

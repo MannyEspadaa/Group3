@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import secrets
 import uuid
+from datetime import date, datetime
 from werkzeug.utils import secure_filename
 from firebase_admin import firestore
 from PIL import Image, ImageOps
@@ -287,6 +288,155 @@ def delete_service_photo(photo_id):
         flash('Unable to delete the photo. Please try again.')
 
     return redirect(url_for('admin_dashboard') + '#work-photos')
+
+
+# ==============================
+# BUSINESS EXPENSES (admin only)
+# ==============================
+
+# Amounts are stored in whole cents so totals always add up exactly.
+EXPENSES = db.collection('Expenses')
+MAX_EXPENSE_CENTS = 100_000_000  # $1,000,000 per entry
+EXPENSE_AMOUNT_PATTERN = re.compile(r'^\d+(\.\d{1,2})?$')
+
+
+def parse_amount_to_cents(text):
+    """Turn '1,234.5' or '$12' into cents. Returns None if it is not a valid amount."""
+    cleaned = (text or '').strip().replace('$', '').replace(',', '')
+    if not EXPENSE_AMOUNT_PATTERN.match(cleaned):
+        return None
+    dollars, _, cents = cleaned.partition('.')
+    total = int(dollars) * 100 + int((cents + '00')[:2])
+    if total <= 0 or total > MAX_EXPENSE_CENTS:
+        return None
+    return total
+
+
+def format_cents(cents):
+    return '${:,.2f}'.format((cents or 0) / 100)
+
+
+app.jinja_env.filters['money'] = format_cents
+
+
+def load_expenses():
+    """Return every expense, newest date first."""
+    expenses = []
+    for document in EXPENSES.stream():
+        expense = document.to_dict() or {}
+        expense['ExpenseID'] = document.id
+        if not isinstance(expense.get('AmountCents'), int):
+            continue
+        expense['Date'] = str(expense.get('Date', ''))
+        expenses.append(expense)
+
+    expenses.sort(
+        key=lambda item: (
+            item['Date'],
+            item['CreatedAt'].timestamp()
+            if hasattr(item.get('CreatedAt'), 'timestamp') else 0
+        ),
+        reverse=True
+    )
+    return expenses
+
+
+def summarize_expenses(expenses, today=None):
+    """Totals for this month, this year, all time, and each month that has expenses."""
+    today = today or date.today()
+    this_month = today.strftime('%Y-%m')
+    this_year = today.strftime('%Y')
+
+    summary = {'month': 0, 'year': 0, 'all_time': 0, 'by_month': []}
+    by_month = {}
+
+    for expense in expenses:
+        cents = expense['AmountCents']
+        month_key = expense['Date'][:7]
+        summary['all_time'] += cents
+        if expense['Date'][:4] == this_year:
+            summary['year'] += cents
+        if month_key == this_month:
+            summary['month'] += cents
+        if len(month_key) == 7:
+            totals = by_month.setdefault(month_key, {'total': 0, 'count': 0})
+            totals['total'] += cents
+            totals['count'] += 1
+
+    for month_key in sorted(by_month, reverse=True):
+        summary['by_month'].append({
+            'label': datetime.strptime(month_key, '%Y-%m').strftime('%B %Y'),
+            'total': by_month[month_key]['total'],
+            'count': by_month[month_key]['count'],
+        })
+
+    summary['month_label'] = today.strftime('%B %Y')
+    summary['year_label'] = this_year
+    return summary
+
+
+# ADMIN: ADD AN EXPENSE
+@app.route('/admin/expenses/add', methods=['POST'])
+def add_expense():
+    if session.get('role') != 'admin':
+        flash('You must be logged in as an admin.')
+        return redirect(url_for('login'))
+
+    back = url_for('admin_dashboard') + '#expenses'
+    amount_cents = parse_amount_to_cents(request.form.get('Amount'))
+    description = request.form.get('Description', '').strip()[:200]
+    expense_date = request.form.get('Date', '').strip()
+
+    if amount_cents is None:
+        flash('Please enter a valid amount, like 45.99.')
+        return redirect(back)
+
+    if not description:
+        flash('Please describe what the expense was for.')
+        return redirect(back)
+
+    try:
+        parsed_date = datetime.strptime(expense_date, '%Y-%m-%d').date()
+    except ValueError:
+        flash('Please choose a valid date.')
+        return redirect(back)
+
+    if parsed_date > date.today():
+        flash('The expense date cannot be in the future.')
+        return redirect(back)
+
+    try:
+        EXPENSES.add({
+            'AmountCents': amount_cents,
+            'Description': description,
+            'Date': parsed_date.isoformat(),
+            'CreatedAt': firestore.SERVER_TIMESTAMP,
+        })
+        flash(f'Expense of {format_cents(amount_cents)} added.')
+    except Exception:
+        app.logger.exception('Adding expense failed.')
+        flash('Unable to save the expense. Please try again.')
+
+    return redirect(back)
+
+
+# ADMIN: DELETE AN EXPENSE
+@app.route('/admin/expenses/<expense_id>/delete', methods=['POST'])
+def delete_expense(expense_id):
+    if session.get('role') != 'admin':
+        flash('You must be logged in as an admin.')
+        return redirect(url_for('login'))
+
+    try:
+        EXPENSES.document(expense_id).delete()
+        flash('Expense deleted.')
+    except Exception:
+        app.logger.exception('Deleting expense failed.')
+        flash('Unable to delete the expense. Please try again.')
+
+    return redirect(url_for('admin_dashboard') + '#expenses')
+
+
 # LOGIN
 @app.route('/login', methods=['GET', 'POST'])
 def login():
@@ -492,6 +642,9 @@ def admin_dashboard():
             'admin_dashboard.html',
             requests=[],
             photos=[],
+            expenses=[],
+            expense_summary=summarize_expenses([]),
+            today=date.today().isoformat(),
             services=SERVICES,
             error='Unable to load work requests. Please try again later.'
         ), 503
@@ -500,10 +653,21 @@ def admin_dashboard():
     except Exception:
         app.logger.exception("Loading work photos failed.")
         photos = []
+    try:
+        expenses = load_expenses()
+        expense_error = None
+    except Exception:
+        app.logger.exception("Loading expenses failed.")
+        expenses = []
+        expense_error = 'Unable to load expenses right now.'
     return render_template(
         'admin_dashboard.html',
         requests=requests,
         photos=photos,
+        expenses=expenses,
+        expense_summary=summarize_expenses(expenses),
+        expense_error=expense_error,
+        today=date.today().isoformat(),
         services=SERVICES
     )
 
