@@ -15,17 +15,21 @@
         <nav aria-label="Main navigation">
             <a class="active" href="{{ url_for('home') }}">Home</a>
             <a href="#services">Our Services</a>
-            {% if session.get('user_id') %}
+            {% if session.get('role') == 'admin' %}
+                <a href="{{ url_for('admin_dashboard') }}">Admin Dashboard</a>
+                <a href="{{ url_for('logout') }}">Log out</a>
+            {% elif session.get('user_id') %}
                 <a href="{{ url_for('profile') }}">Profile</a>
+                <a href="{{ url_for('customer_dashboard') }}">My Requests</a>
                 <a href="{{ url_for('logout') }}">Log out</a>
             {% else %}
-                <a class="login-link" href="{{ url_for('index') }}">Log in</a>
+                <a class="login-link" href="{{ url_for('login') }}">Log in</a>
             {% endif %}
 
-            {% if session.get('user_id') %}
-                <a class="nav-button" href="{{ url_for('home') }}">Request Work <span>→</span></a>
-            {% else %}
-                <a class="nav-button" href="{{ url_for('index') }}">Request Work <span>→</span></a>
+            {% if session.get('user_id') and session.get('role') != 'admin' %}
+                <a class="nav-button" href="{{ url_for('request_work') }}">Request Work <span>→</span></a>
+            {% elif session.get('role') != 'admin' %}
+                <a class="nav-button" href="{{ url_for('login') }}">Request Work <span>→</span></a>
             {% endif %}
         </nav>
     </header>
@@ -38,65 +42,66 @@
                     Less to manage.</h1>
                 <p>Powerwashing, yard cleanup, junk removal, and home improvement—handled with care.</p>
                 <div class="hero-buttons">
-                    {% if session.get('user_id') %}
-                        <a class="primary-button" href="{{ url_for('home') }}">Request Work <span>→</span></a>
+                    {% if session.get('role') == 'admin' %}
+                        <a class="primary-button" href="{{ url_for('admin_dashboard') }}">Admin Dashboard <span>→</span></a>
+                    {% elif session.get('user_id') %}
+                        <a class="primary-button" href="{{ url_for('request_work') }}">Request Work <span>→</span></a>
                     {% else %}
-                        <a class="primary-button" href="{{ url_for('index') }}">Request Work <span>→</span></a>
+                        <a class="primary-button" href="{{ url_for('login') }}">Request Work <span>→</span></a>
                     {% endif %}
                     <a class="secondary-button" href="#services">Explore Our Services</a>
                 </div>
                 <div class="hero-note">
                     <span>✓</span>Tell us what you need. We'll get back to you with a free quote.</div>
             </div>
-            <!-- Logo placeholder -->
+            <!-- Logo ridg -->
             <div class="hero-image-placeholder">
-                <div class="placeholder-content">
-                    <span class="placeholder-icon">✦</span>
-                    <h2>Universal</h2>
-                    <h3>POWER WASHING</h3>
-                    <p>Fully Insured</p>
+                <div class="hero-image-placeholder">
+                    <img src="{{ url_for('static', filename='images/IMG_1157.PNG') }}"
+                    alt="Universal Power Washing Logo"
+                    class="hero-logo-image">
                 </div>
             </div>
         </section>
-        <!-- Services Section -->
+               <!-- Services Section -->
         <section class="services-section" id="services">
             <div class="section-heading">
                 <h2>What We Do.</h2>
                 <p>One-off jobs or regular upkeep.</p>
             </div>
             <div class="services-grid">
-                <article class="service-card">
+                <a class="service-card service-card-link" href="{{ url_for('service_page', slug='powerwashing') }}">
                     <div class="service-icon">♨</div>
                     <div class="service-content">
                         <h3>Powerwashing</h3>
                         <p>Clean surfaces, inside and out.</p>
                         <span>Residential · Commercial</span>
                     </div>
-                </article>
-                <article class="service-card">
+                </a>
+                <a class="service-card service-card-link" href="{{ url_for('service_page', slug='yard-clean-up') }}">
                     <div class="service-icon">♣</div>
                     <div class="service-content">
                         <h3>Yard Clean Up</h3>
                         <p>Yard cleanup and maintenance made easy.</p>
                         <span>Hedge Trimming · Garden Cleanups · Gutter Cleaning</span>
                     </div>
-                </article>
-                <article class="service-card">
+                </a>
+                <a class="service-card service-card-link" href="{{ url_for('service_page', slug='junk-removal') }}">
                     <div class="service-icon">♧</div>
                     <div class="service-content">
                         <h3>Junk Removal</h3>
                         <p>Fast, reliable junk removal.</p>
                         <span>Bulk Pickup · Dump Trailer Delivery</span>
                     </div>
-                </article>
-                <article class="service-card">
+                </a>
+                <a class="service-card service-card-link" href="{{ url_for('service_page', slug='home-improvement') }}">
                     <div class="service-icon">⌂</div>
                     <div class="service-content">
                         <h3>Home Improvement</h3>
                         <p>Painting, cleaning, and maintenance to keep your home looking its best.</p>
                         <span>Carpet Shampooing · Steam Cleaning · Painting · Maintenance</span>
                     </div>
-                </article>
+                </a>
             </div>
         </section>
         <!-- Account Banner -->
@@ -105,10 +110,12 @@
                 <h2>Your requests, all in one place.</h2>
                 <p>Create an account to send work requests and keep track of them.</p>
             </div>
-            {% if session.get('user_id') %}
-                <a class="banner-button" href="{{ url_for('profile') }}">View Your Account <span>→</span></a>
+            {% if session.get('role') == 'admin' %}
+                <a class="banner-button" href="{{ url_for('admin_dashboard') }}">Admin Dashboard <span>→</span></a>
+            {% elif session.get('user_id') %}
+                <a class="banner-button" href="{{ url_for('customer_dashboard') }}">View Your Requests <span>→</span></a>
             {% else %}
-                <a class="banner-button" href="{{ url_for('index') }}">Create an Account <span>→</span></a>
+                <a class="banner-button" href="{{ url_for('login') }}">Create an Account <span>→</span></a>
             {% endif %}
         </section>
     </main>
