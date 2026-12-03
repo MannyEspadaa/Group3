@@ -19,6 +19,13 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from google.api_core.exceptions import AlreadyExists, GoogleAPICallError
 from firebase_config import db
 
+from dotenv import load_dotenv
+load_dotenv()
+
+from email_notifications import (
+    send_new_request_email,
+    send_request_status_email
+)
 
 app = Flask(__name__)
 
@@ -476,7 +483,7 @@ def login():
             session['first_name'] = customer['FirstName']
             session['last_name'] = customer['LastName']
 
-            return redirect(url_for('customer_dashboard'))
+            return redirect(url_for('profile'))
 
         if firebase_admin_unavailable:
             flash('Admin sign-in is temporarily unavailable.')
@@ -595,7 +602,7 @@ def register():
         session['first_name'] = first_name
         session['last_name'] = last_name
 
-        return redirect(url_for('customer_dashboard'))
+        return redirect(url_for('home'))
 
     return render_template('register.html')
 
@@ -749,9 +756,11 @@ def update_work_request(request_id):
     return redirect(url_for('admin_dashboard'))
 
 
+
 # ACCEPT OR DENY A WORK REQUEST
 @app.route('/admin/request/<request_id>/status', methods=['POST'])
 def update_work_request_status(request_id):
+
     if session.get('role') != 'admin':
         flash('You must be logged in as an admin.')
         return redirect(url_for('login'))
@@ -771,11 +780,28 @@ def update_work_request_status(request_id):
             flash('Work request could not be found.')
             return redirect(url_for('admin_dashboard'))
 
+        work_request = document.to_dict() or {}
+        old_status = work_request.get('Status', 'Pending')
+
+        # Update Firestore first.
         request_ref.update({
             'Status': new_status
         })
 
         flash(f'Work request successfully marked as {new_status}.')
+
+        # Only send an email when the status actually changes.
+        if old_status != new_status:
+
+            email_sent = send_request_status_email(
+                work_request,
+                new_status
+            )
+
+            if not email_sent:
+                flash(
+                    'The request status was updated, but the customer notification email could not be sent.'
+                )
 
     except Exception:
         app.logger.exception('Work request status update failed.')
@@ -783,150 +809,6 @@ def update_work_request_status(request_id):
 
     return redirect(url_for('admin_dashboard'))
 
-
-# CUSTOMER WORK REQUESTS
-@app.route('/my-requests')
-def customer_dashboard():
-    user_id = session.get('user_id')
-    if session.get('role') != 'customer' or not user_id:
-        flash('Please log in to view your work requests.')
-        return redirect(url_for('login'))
-
-    try:
-        work_requests = db.collection('WorkRequests').where(
-            'CustomerID', '==', str(user_id)
-        ).stream()
-        customer_requests = []
-
-        for document in work_requests:
-            work_request = document.to_dict() or {}
-            work_request['RequestID'] = document.id
-            work_request['Status'] = work_request.get('Status', 'Pending')
-            work_request['DisplayStatus'] = (
-                'Approved'
-                if work_request['Status'] == 'Accepted'
-                else work_request['Status']
-            )
-
-            created_at = work_request.get('CreatedAt')
-            if hasattr(created_at, 'strftime'):
-                work_request['SubmittedDate'] = created_at.strftime('%b %d, %Y')
-            else:
-                work_request['SubmittedDate'] = work_request.get(
-                    'SubmittedDate', 'Not available'
-                )
-            customer_requests.append(work_request)
-
-        customer_requests.sort(
-            key=lambda item: (
-                item['CreatedAt'].timestamp()
-                if hasattr(item.get('CreatedAt'), 'timestamp')
-                else 0
-            ),
-            reverse=True
-        )
-    except Exception:
-        app.logger.exception('Loading customer work requests failed.')
-        return render_template(
-            'customer_dashboard.html',
-            requests=[],
-            services=[service['name'] for service in SERVICES.values()],
-            error='Unable to load your work requests. Please try again later.'
-        ), 503
-
-    return render_template(
-        'customer_dashboard.html',
-        requests=customer_requests,
-        services=[service['name'] for service in SERVICES.values()]
-    )
-
-
-@app.route('/my-requests/<request_id>/update', methods=['POST'])
-def update_customer_work_request(request_id):
-    user_id = session.get('user_id')
-    if session.get('role') != 'customer' or not user_id:
-        flash('Please log in to update your work request.')
-        return redirect(url_for('login'))
-
-    fields = (
-        'FirstName', 'LastName', 'PhoneNumber', 'Email', 'Address',
-        'City', 'State', 'ZipCode', 'PreferredDate', 'Service', 'Description'
-    )
-    updated_data = {
-        field: request.form.get(field, '').strip()
-        for field in fields
-    }
-    updated_data['Email'] = updated_data['Email'].lower()
-    updated_data['State'] = updated_data['State'].upper()
-
-    if (
-        not updated_data['FirstName']
-        or not updated_data['LastName']
-        or len(updated_data['FirstName']) > 25
-        or len(updated_data['LastName']) > 25
-    ):
-        flash('Please enter first and last names of 25 characters or fewer.')
-        return redirect(url_for('customer_dashboard'))
-
-    if len(updated_data['Email']) > 50 or not EMAIL_PATTERN.fullmatch(
-        updated_data['Email']
-    ):
-        flash('Please enter a valid email address of 50 characters or fewer.')
-        return redirect(url_for('customer_dashboard'))
-
-    if (
-        not updated_data['Address']
-        or len(updated_data['Address']) > 30
-        or not updated_data['City']
-        or len(updated_data['City']) > 25
-    ):
-        flash('Please enter a street address and city within the allowed lengths.')
-        return redirect(url_for('customer_dashboard'))
-
-    if not re.fullmatch(r'[A-Z]{2}', updated_data['State']):
-        flash('State must be a two-letter abbreviation.')
-        return redirect(url_for('customer_dashboard'))
-
-    if not re.fullmatch(r'\d{5}', updated_data['ZipCode']):
-        flash('ZIP code must contain exactly 5 digits.')
-        return redirect(url_for('customer_dashboard'))
-
-    valid_services = [service['name'] for service in SERVICES.values()]
-    if (
-        updated_data['Service'] not in valid_services
-        or not updated_data['Description']
-    ):
-        flash('Please provide a valid service and job description.')
-        return redirect(url_for('customer_dashboard'))
-
-    try:
-        date.fromisoformat(updated_data['PreferredDate'])
-    except ValueError:
-        flash('Please enter a valid preferred date.')
-        return redirect(url_for('customer_dashboard'))
-
-    try:
-        request_ref = db.collection('WorkRequests').document(request_id)
-        document = request_ref.get()
-        if not document.exists:
-            flash('Work request could not be found.')
-            return redirect(url_for('customer_dashboard'))
-
-        work_request = document.to_dict() or {}
-        if str(work_request.get('CustomerID')) != str(user_id):
-            flash('Work request could not be found.')
-            return redirect(url_for('customer_dashboard'))
-        if work_request.get('Status', 'Pending') not in ('Pending', 'Accepted'):
-            flash('Only pending or approved requests can be edited.')
-            return redirect(url_for('customer_dashboard'))
-
-        request_ref.update(updated_data)
-        flash('Your work request has been updated.')
-    except Exception:
-        app.logger.exception('Customer work request update failed.')
-        flash('Unable to update your work request. Please try again.')
-
-    return redirect(url_for('customer_dashboard'))
 
 
 # PROFILE
@@ -1186,8 +1068,15 @@ def request_work():
 
             WORK_REQUESTS.add(work_request_data)
 
+            # Notify administrators about the new request.
+            email_sent = send_new_request_email(work_request_data)
+
             flash('Your work request has been submitted successfully.')
-            return redirect(url_for('customer_dashboard'))
+
+            if not email_sent:
+                flash('Your request was saved, but the admin notification email could not be sent.')
+
+            return redirect(url_for('profile'))
 
         except Exception:
             app.logger.exception("Work request submission failed.")
