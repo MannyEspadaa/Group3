@@ -20,6 +20,7 @@
                 <a href="{{ url_for('logout') }}">Log out</a>
             {% elif session.get('user_id') %}
                 <a href="{{ url_for('profile') }}">Profile</a>
+                <a href="{{ url_for('customer_dashboard') }}">My Requests</a>
                 <a href="{{ url_for('logout') }}">Log out</a>
             {% else %}
                 <a class="login-link" href="{{ url_for('login') }}">Log in</a>
@@ -112,7 +113,7 @@
             {% if session.get('role') == 'admin' %}
                 <a class="banner-button" href="{{ url_for('admin_dashboard') }}">Admin Dashboard <span>→</span></a>
             {% elif session.get('user_id') %}
-                <a class="banner-button" href="{{ url_for('profile') }}">View Your Account <span>→</span></a>
+                <a class="banner-button" href="{{ url_for('customer_dashboard') }}">View Your Requests <span>→</span></a>
             {% else %}
                 <a class="banner-button" href="{{ url_for('login') }}">Create an Account <span>→</span></a>
             {% endif %}
