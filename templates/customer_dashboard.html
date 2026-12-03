@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>My Work Requests | Universal Power Washing</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+
+<body class="admin-page">
+    <header class="admin-header">
+        <a href="{{ url_for('home') }}" class="admin-logo">Universal Power Washing</a>
+        <nav aria-label="Main navigation">
+            <a href="{{ url_for('home') }}">Home</a>
+            <a href="{{ url_for('request_work') }}">Request work</a>
+            <a href="{{ url_for('profile') }}">My profile</a>
+        </nav>
+        <div class="admin-header-right">
+            <span class="admin-account">♧ {{ session.get('first_name', 'Customer') }}'s account</span>
+            <form action="{{ url_for('logout') }}" method="POST">
+                <button type="submit" class="signout-button">Sign out</button>
+            </form>
+        </div>
+    </header>
+
+    <main class="admin-main">
+        <div class="admin-heading">
+            <span class="admin-eyebrow">CUSTOMER ACCOUNT</span>
+            <h1>My work requests</h1>
+            <p>Keep track of your requests and update the details when plans change.</p>
+        </div>
+
+        {% with messages = get_flashed_messages() %}
+            {% if messages %}
+                <div class="admin-error" role="status">
+                    {% for message in messages %}
+                        <p>{{ message }}</p>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        {% endwith %}
+
+        {% if error %}
+            <div class="admin-error" role="alert">{{ error }}</div>
+        {% endif %}
+
+        {% if requests %}
+            <div class="admin-tabs" aria-label="Filter work requests">
+                <button type="button" class="status-tab" data-filter="Pending">Pending</button>
+                <button type="button" class="status-tab" data-filter="Accepted">Approved</button>
+                <button type="button" class="status-tab active" data-filter="All">All requests</button>
+            </div>
+
+            <div class="admin-layout">
+                <aside class="admin-request-list">
+                    <h2>Your requests</h2>
+                    {% for work_request in requests %}
+                        {% set status = work_request.get('Status', 'Pending') %}
+                        <button type="button"
+                                class="request-list-card"
+                                data-request-id="{{ work_request.get('RequestID') }}"
+                                data-status="{{ status }}">
+                            <span class="request-card-top">
+                                <strong>{{ work_request.get('Service', 'Work request') }}</strong>
+                                <span class="request-arrow">›</span>
+                            </span>
+                            <span class="request-card-meta">{{ work_request.get('Address', '') }}, {{ work_request.get('City', '') }}</span>
+                            <span class="request-card-meta">Submitted: {{ work_request.get('SubmittedDate', 'Not available') }}</span>
+                            <span class="status-badge {% if status == 'Accepted' %}accepted{% elif status == 'Denied' %}denied{% else %}pending{% endif %}">
+                                {{ work_request.get('DisplayStatus', status) }}
+                            </span>
+                        </button>
+                    {% endfor %}
+                    <p class="customer-filter-empty" hidden>No requests in this category.</p>
+                </aside>
+
+                <section class="admin-details">
+                    {% for work_request in requests %}
+                        {% set status = work_request.get('Status', 'Pending') %}
+                        {% set can_edit = status in ['Pending', 'Accepted'] %}
+                        <div class="request-detail-panel"
+                             data-request-id="{{ work_request.get('RequestID') }}"
+                             hidden>
+                            <div class="details-heading">
+                                <div>
+                                    <h2>Request details</h2>
+                                    <p>
+                                        {% if can_edit %}
+                                            Update your contact or job details below.
+                                        {% else %}
+                                            This request is no longer editable. Contact us if you need help.
+                                        {% endif %}
+                                    </p>
+                                </div>
+                                <div class="details-status">
+                                    <small>Request status</small>
+                                    <span class="status-badge {% if status == 'Accepted' %}accepted{% elif status == 'Denied' %}denied{% else %}pending{% endif %}">
+                                        {{ work_request.get('DisplayStatus', status) }}
+                                    </span>
+                                </div>
+                            </div>
+
+                            <form class="request-edit-form" method="POST"
+                                  action="{{ url_for('update_customer_work_request', request_id=work_request.get('RequestID')) }}">
+                                <div class="details-grid">
+                                    <div class="detail-field">
+                                        <label for="first-{{ loop.index }}">First name</label>
+                                        <input id="first-{{ loop.index }}" type="text" name="FirstName" value="{{ work_request.get('FirstName', '') }}" maxlength="25" readonly required>
+                                    </div>
+                                    <div class="detail-field">
+                                        <label for="last-{{ loop.index }}">Last name</label>
+                                        <input id="last-{{ loop.index }}" type="text" name="LastName" value="{{ work_request.get('LastName', '') }}" maxlength="25" readonly required>
+                                    </div>
+                                    <div class="detail-field">
+                                        <label for="email-{{ loop.index }}">Email</label>
+                                        <input id="email-{{ loop.index }}" type="email" name="Email" value="{{ work_request.get('Email', '') }}" maxlength="50" readonly required>
+                                    </div>
+                                    <div class="detail-field">
+                                        <label for="phone-{{ loop.index }}">Phone number</label>
+                                        <input id="phone-{{ loop.index }}" type="tel" name="PhoneNumber" value="{{ work_request.get('PhoneNumber', '') }}" readonly>
+                                    </div>
+                                    <div class="detail-field">
+                                        <label for="service-{{ loop.index }}">Service requested</label>
+                                        <select id="service-{{ loop.index }}" name="Service" data-current-service="{{ work_request.get('Service', '') }}" disabled required>
+                                            {% for service in services %}
+                                                <option value="{{ service }}">{{ service }}</option>
+                                            {% endfor %}
+                                        </select>
+                                    </div>
+                                    <div class="detail-field">
+                                        <label for="date-{{ loop.index }}">Preferred date</label>
+                                        <input id="date-{{ loop.index }}" type="date" name="PreferredDate" value="{{ work_request.get('PreferredDate', '') }}" readonly required>
+                                    </div>
+                                    <div class="detail-field">
+                                        <label for="address-{{ loop.index }}">Street address</label>
+                                        <input id="address-{{ loop.index }}" type="text" name="Address" value="{{ work_request.get('Address', '') }}" maxlength="30" readonly required>
+                                    </div>
+                                    <div class="detail-field">
+                                        <label for="city-{{ loop.index }}">City</label>
+                                        <input id="city-{{ loop.index }}" type="text" name="City" value="{{ work_request.get('City', '') }}" maxlength="25" readonly required>
+                                    </div>
+                                    <div class="detail-field">
+                                        <label for="state-{{ loop.index }}">State</label>
+                                        <input id="state-{{ loop.index }}" type="text" name="State" value="{{ work_request.get('State', '') }}" maxlength="2" pattern="[A-Za-z]{2}" readonly required>
+                                    </div>
+                                    <div class="detail-field">
+                                        <label for="zip-{{ loop.index }}">ZIP code</label>
+                                        <input id="zip-{{ loop.index }}" type="text" name="ZipCode" value="{{ work_request.get('ZipCode', '') }}" maxlength="5" pattern="[0-9]{5}" readonly required>
+                                    </div>
+                                    <div class="detail-field">
+                                        <label for="submitted-{{ loop.index }}">Submitted date</label>
+                                        <input id="submitted-{{ loop.index }}" type="text" value="{{ work_request.get('SubmittedDate', 'Not available') }}" readonly>
+                                    </div>
+                                </div>
+
+                                <div class="detail-description">
+                                    <label for="description-{{ loop.index }}">Job description</label>
+                                    <textarea id="description-{{ loop.index }}" name="Description" rows="4" readonly required>{{ work_request.get('Description', work_request.get('Details', '')) }}</textarea>
+                                </div>
+
+                                {% if can_edit %}
+                                    <div class="edit-controls">
+                                        <button type="button" class="edit-request-button">Edit request</button>
+                                        <button type="submit" class="save-request-button" hidden>Save changes</button>
+                                        <button type="button" class="cancel-edit-button" hidden>Cancel</button>
+                                    </div>
+                                {% endif %}
+                            </form>
+                        </div>
+                    {% endfor %}
+                </section>
+            </div>
+        {% elif not error %}
+            <div class="no-requests">
+                <h2>No work requests yet</h2>
+                <p>When you submit a request, you can follow its status and edit its details here.</p>
+                <a class="customer-request-link" href="{{ url_for('request_work') }}">Request work →</a>
+            </div>
+        {% endif %}
+    </main>
+
+    <footer class="admin-footer">
+        <div>
+            <strong>Universal Power Washing</strong>
+            <p>© 2026 Universal Power Washing</p>
+        </div>
+        <span>My requests</span>
+    </footer>
+
+    {% if requests %}
+        <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const requestCards = Array.from(document.querySelectorAll('.request-list-card'));
+            const detailPanels = Array.from(document.querySelectorAll('.request-detail-panel'));
+            const tabs = Array.from(document.querySelectorAll('.status-tab'));
+            const emptyMessage = document.querySelector('.customer-filter-empty');
+
+            document.querySelectorAll('select[data-current-service]').forEach(select => {
+                select.value = select.dataset.currentService;
+            });
+
+            function selectRequest(requestId) {
+                requestCards.forEach(card => {
+                    card.classList.toggle('selected', card.dataset.requestId === requestId);
+                });
+                detailPanels.forEach(panel => {
+                    panel.hidden = panel.dataset.requestId !== requestId;
+                });
+            }
+
+            function applyFilter(filter) {
+                let firstVisibleCard = null;
+                requestCards.forEach(card => {
+                    const visible = filter === 'All' || card.dataset.status === filter;
+                    card.hidden = !visible;
+                    if (visible && firstVisibleCard === null) {
+                        firstVisibleCard = card;
+                    }
+                });
+                emptyMessage.hidden = firstVisibleCard !== null;
+                if (firstVisibleCard) {
+                    selectRequest(firstVisibleCard.dataset.requestId);
+                } else {
+                    detailPanels.forEach(panel => panel.hidden = true);
+                    requestCards.forEach(card => card.classList.remove('selected'));
+                }
+            }
+
+            requestCards.forEach(card => {
+                card.addEventListener('click', () => selectRequest(card.dataset.requestId));
+            });
+            tabs.forEach(tab => {
+                tab.addEventListener('click', () => {
+                    tabs.forEach(item => item.classList.remove('active'));
+                    tab.classList.add('active');
+                    applyFilter(tab.dataset.filter);
+                });
+            });
+
+            document.querySelectorAll('.request-edit-form').forEach(form => {
+                const editButton = form.querySelector('.edit-request-button');
+                if (!editButton) {
+                    return;
+                }
+                const saveButton = form.querySelector('.save-request-button');
+                const cancelButton = form.querySelector('.cancel-edit-button');
+                const fields = Array.from(form.querySelectorAll('input[name], textarea[name], select[name]'));
+                let originalValues = [];
+
+                editButton.addEventListener('click', () => {
+                    originalValues = fields.map(field => field.value);
+                    fields.forEach(field => {
+                        if (field.tagName === 'SELECT') {
+                            field.disabled = false;
+                        } else {
+                            field.readOnly = false;
+                        }
+                    });
+                    editButton.hidden = true;
+                    saveButton.hidden = false;
+                    cancelButton.hidden = false;
+                });
+
+                cancelButton.addEventListener('click', () => {
+                    fields.forEach((field, index) => {
+                        field.value = originalValues[index];
+                        if (field.tagName === 'SELECT') {
+                            field.disabled = true;
+                        } else {
+                            field.readOnly = true;
+                        }
+                    });
+                    editButton.hidden = false;
+                    saveButton.hidden = true;
+                    cancelButton.hidden = true;
+                });
+            });
+
+            applyFilter('All');
+        });
+        </script>
+    {% endif %}
+</body>
+</html>
