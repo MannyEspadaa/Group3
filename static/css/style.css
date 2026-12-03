@@ -993,7 +993,9 @@ button:disabled {
     font-size: 25px;
 }
 
-.request-list-card p {
+.request-list-card p,
+.request-list-card .request-card-meta {
+    display: block;
     margin: 4px 0;
     color: #708493;
     font-size: 12px;
@@ -1104,7 +1106,8 @@ button:disabled {
 }
 
 .admin-details input,
-.admin-details textarea {
+.admin-details textarea,
+.admin-details select {
     width: 100%;
     min-width: 0;
     margin: 0;
@@ -1122,15 +1125,22 @@ button:disabled {
     cursor: default;
 }
 
+.admin-details select:disabled {
+    cursor: default;
+    opacity: 1;
+}
+
 .admin-details input:not(:read-only),
-.admin-details textarea:not(:read-only) {
+.admin-details textarea:not(:read-only),
+.admin-details select:not(:disabled) {
     padding: 8px;
     background: #f7fafd;
     border: 1px solid #8ab0e6;
 }
 
 .admin-details input:focus,
-.admin-details textarea:focus {
+.admin-details textarea:focus,
+.admin-details select:focus {
     outline: 2px solid #c5e0ef;
 }
 
@@ -1299,6 +1309,32 @@ button:disabled {
 .no-requests p {
     color: #8296a4;
     font-size: 13px;
+}
+
+.customer-request-link {
+    display: inline-block;
+    margin-top: 12px;
+    padding: 10px 16px;
+    background: #306bbd;
+    border-radius: 6px;
+    color: white;
+    font-size: 13px;
+}
+
+.customer-request-link:hover {
+    background: #245b9e;
+    color: white;
+}
+
+.customer-filter-empty {
+    margin: 0;
+    padding: 18px;
+    background: white;
+    border: 1px dashed #c2d6e2;
+    border-radius: 10px;
+    color: #8296a4;
+    font-size: 13px;
+    text-align: center;
 }
 
 /* Footer */
