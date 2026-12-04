@@ -1291,6 +1291,76 @@ button:disabled {
     color: #a3322a;
 }
 
+/* Price and payment (admin) */
+
+.accept-form label,
+.price-form label {
+    display: block;
+    margin-bottom: 6px;
+    color: var(--ink-soft);
+    font-size: 12px;
+}
+
+.price-row {
+    display: flex;
+    gap: 8px;
+    align-items: stretch;
+}
+
+.price-row input {
+    width: 8.5em;
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+}
+
+.action-buttons {
+    align-items: flex-end;
+}
+
+.payment-panel {
+    margin-bottom: 18px;
+    padding: 16px 18px;
+    border: 1px solid #d7e5ed;
+    border-radius: 12px;
+    background: #f7fbfd;
+}
+
+.payment-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 28px;
+    align-items: flex-start;
+}
+
+.payment-summary small {
+    display: block;
+    margin-bottom: 4px;
+    color: var(--ink-soft);
+    font-size: 12px;
+}
+
+.payment-summary strong {
+    font-size: 22px;
+    font-variant-numeric: tabular-nums;
+}
+
+.payment-admin-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px 22px;
+    align-items: flex-end;
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid #d7e5ed;
+}
+
+.payment-admin-actions button {
+    min-height: 43px;
+    margin: 0;
+    padding: 11px 19px;
+    font-size: 12px;
+}
+
 /* Empty state */
 
 .no-requests {

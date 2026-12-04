@@ -108,13 +108,20 @@ def send_request_status_email(work_request, status):
     else:
         return False
 
+    price_line = ''
+    if status == 'Accepted' and isinstance(work_request.get('PriceCents'), int):
+        price_line = (
+            f"Price: ${work_request['PriceCents'] / 100:,.2f}\n"
+            "You can pay online or choose to pay in person under My requests.\n"
+        )
+
     body = f"""
 Hello {work_request.get('FirstName', 'Customer')},
 
 {message}
 
 Service: {work_request.get('Service', '')}
-
+{price_line}
 Thank you for choosing Universal Power Washing!
 
 Universal Power Washing

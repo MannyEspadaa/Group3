@@ -180,19 +180,71 @@
                                 </div>
                             </form>
 
-                            <div class="request-actions">
-                                <p>Accept this request, or deny it if you're unable to help.</p>
-                                <div class="action-buttons">
-                                    <form method="POST" action="{{ url_for('update_work_request_status', request_id=work_request.get('RequestID')) }}">
-                                        <input type="hidden" name="status" value="Accepted">
-                                        <button type="submit" class="accept-button">✓ Accept work</button>
-                                    </form>
-                                    <form method="POST" action="{{ url_for('update_work_request_status', request_id=work_request.get('RequestID')) }}">
-                                        <input type="hidden" name="status" value="Denied">
-                                        <button type="submit" class="deny-button">✕ Deny work</button>
-                                    </form>
+                            {% set rid = work_request.get('RequestID') %}
+                            {% set price = work_request.get('PriceCents') %}
+                            {% set paid = work_request.get('PaymentStatus') == 'Paid' %}
+
+                            {% if work_request.get('Status') == 'Accepted' and price is number %}
+                                <div class="payment-panel">
+                                    <div class="payment-summary">
+                                        <div>
+                                            <small>Price</small>
+                                            <strong>{{ price | money }}</strong>
+                                        </div>
+                                        <div>
+                                            <small>Payment</small>
+                                            {% if paid %}
+                                                <span class="status-badge accepted">Paid {{ work_request.get('PaymentMethod', '') | lower }}</span>
+                                            {% elif work_request.get('PaymentMethod') == 'In person' %}
+                                                <span class="status-badge pending">Paying in person</span>
+                                            {% else %}
+                                                <span class="status-badge pending">Not paid yet</span>
+                                            {% endif %}
+                                        </div>
+                                    </div>
+                                    {% if not paid %}
+                                        <div class="payment-admin-actions">
+                                            <form class="price-form" method="POST" action="{{ url_for('update_request_price', request_id=rid) }}">
+                                                <label for="price-{{ loop.index }}">Change price ($)</label>
+                                                <div class="price-row">
+                                                    <input id="price-{{ loop.index }}" type="text" name="Price" inputmode="decimal"
+                                                           pattern="\$?[0-9,]+(\.[0-9]{1,2})?" value="{{ '%.2f' | format(price / 100) }}" required>
+                                                    <button type="submit" class="secondary-button">Save price</button>
+                                                </div>
+                                            </form>
+                                            <form method="POST" action="{{ url_for('mark_paid_in_person', request_id=rid) }}">
+                                                <button type="submit" class="accept-button">Mark {{ price | money }} paid in person</button>
+                                            </form>
+                                        </div>
+                                    {% endif %}
                                 </div>
-                            </div>
+                            {% endif %}
+
+                            {% if not paid %}
+                                <div class="request-actions">
+                                    <p>{% if work_request.get('Status') == 'Accepted' %}Change this request's status if plans change.{% else %}Enter the price to accept this request, or deny it if you're unable to help.{% endif %}</p>
+                                    <div class="action-buttons">
+                                        {% if work_request.get('Status') != 'Accepted' %}
+                                            <form class="accept-form" method="POST" action="{{ url_for('update_work_request_status', request_id=rid) }}">
+                                                <input type="hidden" name="status" value="Accepted">
+                                                <label for="accept-price-{{ loop.index }}">Price ($)</label>
+                                                <div class="price-row">
+                                                    <input id="accept-price-{{ loop.index }}" type="text" name="Price" inputmode="decimal"
+                                                           pattern="\$?[0-9,]+(\.[0-9]{1,2})?" placeholder="0.00"
+                                                           {% if price is number %}value="{{ '%.2f' | format(price / 100) }}"{% endif %} required>
+                                                    <button type="submit" class="accept-button">Accept work</button>
+                                                </div>
+                                            </form>
+                                        {% endif %}
+                                        {% if work_request.get('Status') != 'Denied' %}
+                                            <form method="POST" action="{{ url_for('update_work_request_status', request_id=rid) }}">
+                                                <input type="hidden" name="status" value="Denied">
+                                                <button type="submit" class="deny-button">Deny work</button>
+                                            </form>
+                                        {% endif %}
+                                    </div>
+                                </div>
+                            {% endif %}
                         </div>
                     {% endfor %}
                 </section>

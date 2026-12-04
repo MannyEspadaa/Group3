@@ -76,6 +76,11 @@
                             <span class="status-badge {% if status == 'Accepted' %}accepted{% elif status == 'Denied' %}denied{% else %}pending{% endif %}">
                                 {{ work_request.get('DisplayStatus', status) }}
                             </span>
+                            {% if status == 'Accepted' and work_request.get('PriceCents') is number %}
+                                <span class="request-card-meta request-card-pay">
+                                    {% if work_request.get('PaymentStatus') == 'Paid' %}Paid {{ work_request.get('AmountPaidCents', work_request.get('PriceCents')) | money }}{% else %}{{ work_request.get('PriceCents') | money }} due{% endif %}
+                                </span>
+                            {% endif %}
                             <span class="card-unsaved" hidden>Unsaved changes</span>
                         </button>
                     {% endfor %}
@@ -91,6 +96,8 @@
                         {% set status = work_request.get('Status', 'Pending') %}
                         {% set pending = status == 'Pending' %}
                         {% set approved = status == 'Accepted' %}
+                        {% set price = work_request.get('PriceCents') %}
+                        {% set paid = work_request.get('PaymentStatus') == 'Paid' %}
                         {% set can_edit = pending or approved %}
                         {% set idx = loop.index %}
                         {% set editing = edit_request_id and edit_request_id == work_request.get('RequestID') %}
@@ -129,6 +136,30 @@
                                         <strong>We get in touch</strong>
                                         <span>We'll discuss the details and share a quote.</span>
                                     </li>
+                                {% elif approved and price is number %}
+                                    <li class="is-done">
+                                        <strong>Approved</strong>
+                                        <span>We can take this job for {{ price | money }}.</span>
+                                    </li>
+                                    {% if paid %}
+                                        <li class="is-done">
+                                            <strong>Paid</strong>
+                                            <span>{{ work_request.get('AmountPaidCents', price) | money }} paid {{ work_request.get('PaymentMethod', '') | lower }}{% if work_request.get('PaidAt') %} on {{ work_request.get('PaidAt') | friendly_date }}{% endif %}.</span>
+                                        </li>
+                                        <li class="is-current" aria-current="step">
+                                            <strong>We do the job</strong>
+                                            <span>We'll confirm the date with you before we come out.</span>
+                                        </li>
+                                    {% else %}
+                                        <li class="is-current" aria-current="step">
+                                            <strong>Choose how to pay</strong>
+                                            <span>Pay online now, or pay in person when we do the job.</span>
+                                        </li>
+                                        <li>
+                                            <strong>We do the job</strong>
+                                            <span>We'll confirm the date with you before we come out.</span>
+                                        </li>
+                                    {% endif %}
                                 {% elif approved %}
                                     <li class="is-done">
                                         <strong>Approved</strong>
@@ -145,6 +176,34 @@
                                     </li>
                                 {% endif %}
                             </ol>
+
+                            {% if approved and price is number and not paid %}
+                                {% set in_person = work_request.get('PaymentMethod') == 'In person' %}
+                                <div class="pay-card">
+                                    <div class="pay-amount">
+                                        <small>{{ 'Due when we do the job' if in_person else 'Amount due' }}</small>
+                                        <strong>{{ price | money }}</strong>
+                                    </div>
+                                    {% if in_person %}
+                                        <p class="pay-note">You chose to pay in person.{% if online_payments %} You can still pay online before we come out.{% endif %}</p>
+                                    {% endif %}
+                                    <div class="pay-options">
+                                        {% if online_payments %}
+                                            <form method="POST" action="{{ url_for('pay_online', request_id=work_request.get('RequestID')) }}">
+                                                <button type="submit" class="pay-online-button">Pay {{ price | money }} online</button>
+                                            </form>
+                                        {% endif %}
+                                        {% if not in_person %}
+                                            <form method="POST" action="{{ url_for('choose_pay_in_person', request_id=work_request.get('RequestID')) }}">
+                                                <button type="submit" class="pay-in-person-button">I'll pay in person</button>
+                                            </form>
+                                        {% endif %}
+                                    </div>
+                                    <p class="pay-fine">
+                                        {% if online_payments %}Online payments are handled by Stripe. Your card number never reaches our site.{% else %}Online payment isn't available yet. Call us if you have questions about paying.{% endif %}
+                                    </p>
+                                </div>
+                            {% endif %}
 
                             <div class="job-actions">
                                 {% if can_edit %}

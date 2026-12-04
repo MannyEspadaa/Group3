@@ -1104,6 +1104,101 @@ html:not(.js) .hero-pill-word + .hero-pill-word {
 }
 
 /* ---------- Reduced motion: nothing floats, turns or blurs in ---------- */
+/* ---------- Paying for an approved job (My requests) ---------- */
+.pay-card {
+    display: grid;
+    gap: 14px;
+    margin: 0 0 24px;
+    padding: 22px 24px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-panel);
+    background: linear-gradient(160deg, #fff 0%, var(--blue-wash) 140%);
+}
+
+.pay-amount small {
+    display: block;
+    color: var(--ink-soft);
+    font-size: 13px;
+}
+
+.pay-amount strong {
+    display: block;
+    color: var(--ink);
+    font-size: clamp(30px, 4vw, 40px);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.15;
+}
+
+.pay-note {
+    margin: 0;
+    color: var(--ink);
+    font-size: 15px;
+}
+
+.pay-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.pay-options form {
+    margin: 0;
+}
+
+.pay-options button {
+    width: auto;
+    min-height: 48px;
+    margin: 0;
+    padding: 0 22px;
+    font-size: 15px;
+    transition: background-color var(--dur-fast) ease, border-color var(--dur-fast) ease, transform var(--dur-fast) var(--ease-out);
+}
+
+.pay-options button:active {
+    transform: scale(0.97);
+}
+
+.pay-online-button {
+    border: 1px solid var(--ink);
+    background: var(--ink);
+    color: #fff;
+}
+
+.pay-online-button:hover {
+    border-color: var(--blue-dark);
+    background: var(--blue-dark);
+    color: #fff;
+}
+
+.pay-in-person-button {
+    border: 1px solid var(--line);
+    background: #fff;
+    color: var(--ink);
+}
+
+.pay-in-person-button:hover {
+    border-color: var(--ink-faint);
+    background: #fff;
+    color: var(--ink);
+}
+
+.pay-fine {
+    margin: 0;
+    color: var(--ink-faint);
+    font-size: 13px;
+}
+
+.request-card-pay {
+    font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 650px) {
+    .pay-card { padding: 18px; }
+    .pay-options form,
+    .pay-options button { width: 100%; }
+}
+
 @media (prefers-reduced-motion: reduce) {
     .hero-sphere,
     .hero-orbit,

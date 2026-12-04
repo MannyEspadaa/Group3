@@ -1,11 +1,12 @@
 import io
+import json
 import os
 import re
 import hashlib
 import hmac
 import secrets
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from werkzeug.utils import secure_filename
 from firebase_admin import firestore
 from PIL import Image, ImageOps
@@ -21,6 +22,8 @@ from firebase_config import db
 
 from dotenv import load_dotenv
 load_dotenv()
+
+import stripe
 
 from email_notifications import (
     send_new_request_email,
@@ -328,6 +331,8 @@ app.jinja_env.filters['money'] = format_cents
 
 def friendly_date(value):
     """'2026-12-12' -> 'Sat, Dec 12' (adds the year when it isn't this year)."""
+    if isinstance(value, datetime):
+        value = value.date()
     try:
         day = date.fromisoformat(str(value))
     except ValueError:
@@ -789,6 +794,14 @@ def update_work_request_status(request_id):
         flash('Invalid work request status.')
         return redirect(url_for('admin_dashboard'))
 
+    # Approving a job sets what the customer pays (online or in person).
+    price_cents = None
+    if new_status == 'Accepted':
+        price_cents = parse_amount_to_cents(request.form.get('Price'))
+        if price_cents is None or price_cents < MIN_ONLINE_PAYMENT_CENTS:
+            flash('Enter the price for this job (at least $0.50) before accepting it.')
+            return redirect(url_for('admin_dashboard'))
+
     try:
         request_ref = db.collection('WorkRequests').document(request_id)
 
@@ -801,10 +814,18 @@ def update_work_request_status(request_id):
         work_request = document.to_dict() or {}
         old_status = work_request.get('Status', 'Pending')
 
+        if work_request.get('PaymentStatus') == 'Paid':
+            flash('This job has already been paid for, so its status can\'t change here.')
+            return redirect(url_for('admin_dashboard'))
+
+        changes = {'Status': new_status}
+        if price_cents is not None:
+            changes['PriceCents'] = price_cents
+            changes.setdefault('PaymentStatus', 'Unpaid')
+            work_request['PriceCents'] = price_cents
+
         # Update Firestore first.
-        request_ref.update({
-            'Status': new_status
-        })
+        request_ref.update(changes)
 
         flash(f'Work request successfully marked as {new_status}.')
 
@@ -948,6 +969,7 @@ def render_customer_dashboard(**extra):
         services=CUSTOMER_SERVICE_NAMES,
         today=date.today().isoformat(),
         locked_fields=LOCKED_WHEN_APPROVED,
+        online_payments=online_payments_ready(),
         **extra
     )
 
@@ -1053,6 +1075,294 @@ def withdraw_customer_work_request(request_id):
         return redirect(url_for('customer_dashboard', selected=request_id))
 
     return redirect(url_for('customer_dashboard'))
+
+
+# ==============================
+# PAYMENTS
+# ==============================
+# When the admin approves a job they set its price (PriceCents). The customer
+# then pays online through Stripe Checkout, or chooses to pay in person and the
+# admin marks it paid. Card details only ever go to Stripe, never this server,
+# and the amount always comes from Firestore, never from the browser.
+#
+# Fields on a WorkRequest:
+#   PriceCents       what the job costs, in cents
+#   PaymentMethod    '' | 'Online' | 'In person'
+#   PaymentStatus    'Unpaid' | 'Paid'
+#   AmountPaidCents, PaidAt, StripeSessionID, StripePaymentIntent
+
+STRIPE_SECRET_KEY = os.environ.get('STRIPE_SECRET_KEY', '').strip()
+STRIPE_WEBHOOK_SECRET = os.environ.get('STRIPE_WEBHOOK_SECRET', '').strip()
+stripe.api_key = STRIPE_SECRET_KEY or None
+MIN_ONLINE_PAYMENT_CENTS = 50  # Stripe's smallest USD charge
+
+
+def online_payments_ready():
+    # Ignore an empty key or the placeholder from .env.example.
+    return STRIPE_SECRET_KEY.startswith(('sk_', 'rk_')) and '...' not in STRIPE_SECRET_KEY
+
+
+def load_own_request(request_id, user_id):
+    """(document reference, data) for the customer's own request, or (None, None)."""
+    request_ref = db.collection('WorkRequests').document(request_id)
+    document = request_ref.get()
+    work_request = (document.to_dict() or {}) if document.exists else None
+    if work_request is None or str(work_request.get('CustomerID')) != str(user_id):
+        return None, None
+    return request_ref, work_request
+
+
+def payment_problem(work_request):
+    """Why this request can't be paid right now, or None if it can."""
+    if work_request.get('Status') != 'Accepted':
+        return 'You can pay once we\'ve approved the job.'
+    if work_request.get('PaymentStatus') == 'Paid':
+        return 'This job is already paid for. Thank you!'
+    if not isinstance(work_request.get('PriceCents'), int):
+        return 'We haven\'t set a price for this job yet. Call us and we\'ll sort it out.'
+    return None
+
+
+def mark_request_paid(request_id, checkout_session):
+    """Record a finished Stripe Checkout payment. Safe to call more than once."""
+    if checkout_session.get('payment_status') != 'paid':
+        return False
+    metadata = checkout_session.get('metadata') or {}
+    if metadata.get('request_id') != request_id:
+        return False
+
+    request_ref = db.collection('WorkRequests').document(request_id)
+    document = request_ref.get()
+    if not document.exists:
+        return False
+    work_request = document.to_dict() or {}
+    if work_request.get('PaymentStatus') == 'Paid':
+        return True
+
+    request_ref.update({
+        'PaymentStatus': 'Paid',
+        'PaymentMethod': 'Online',
+        'AmountPaidCents': checkout_session.get('amount_total'),
+        'PaidAt': datetime.now(timezone.utc),
+        'StripeSessionID': checkout_session.get('id'),
+        'StripePaymentIntent': checkout_session.get('payment_intent') or '',
+    })
+    return True
+
+
+def customer_required():
+    user_id = session.get('user_id')
+    if session.get('role') != 'customer' or not user_id:
+        return None
+    return user_id
+
+
+@app.route('/my-requests/<request_id>/pay', methods=['POST'])
+def pay_online(request_id):
+    user_id = customer_required()
+    if not user_id:
+        flash('Please log in to pay for your job.')
+        return redirect(url_for('login'))
+
+    try:
+        request_ref, work_request = load_own_request(request_id, user_id)
+    except Exception:
+        app.logger.exception('Loading work request for payment failed.')
+        flash('We couldn\'t start your payment. Please try again.')
+        return redirect(url_for('customer_dashboard', selected=request_id))
+
+    if work_request is None:
+        flash('That work request could not be found.')
+        return redirect(url_for('customer_dashboard'))
+
+    problem = payment_problem(work_request)
+    if problem:
+        flash(problem)
+        return redirect(url_for('customer_dashboard', selected=request_id))
+
+    if not online_payments_ready():
+        flash('Online payment isn\'t set up yet. You can pay in person, or call us.')
+        return redirect(url_for('customer_dashboard', selected=request_id))
+
+    service_name = work_request.get('Service', 'Work request')
+    address = work_request.get('Address', '')
+    return_url = url_for('payment_complete', request_id=request_id, _external=True)
+
+    try:
+        checkout = stripe.checkout.Session.create(
+            mode='payment',
+            line_items=[{
+                'quantity': 1,
+                'price_data': {
+                    'currency': 'usd',
+                    'unit_amount': work_request['PriceCents'],
+                    'product_data': {
+                        'name': f'{service_name} - Universal Power Washing',
+                        'description': address or None,
+                    },
+                },
+            }],
+            customer_email=work_request.get('Email') or None,
+            client_reference_id=request_id,
+            metadata={'request_id': request_id, 'customer_id': str(user_id)},
+            payment_intent_data={'metadata': {'request_id': request_id}},
+            # Stripe fills in {CHECKOUT_SESSION_ID}; it must not be URL-encoded.
+            success_url=return_url + '?session_id={CHECKOUT_SESSION_ID}',
+            cancel_url=url_for('customer_dashboard', selected=request_id, _external=True),
+        )
+        request_ref.update({'StripeSessionID': checkout.id, 'PaymentMethod': 'Online'})
+    except Exception:
+        app.logger.exception('Creating Stripe Checkout session failed.')
+        flash('We couldn\'t start your payment. Please try again, or pay in person.')
+        return redirect(url_for('customer_dashboard', selected=request_id))
+
+    return redirect(checkout.url, code=303)
+
+
+@app.route('/my-requests/<request_id>/payment-complete')
+def payment_complete(request_id):
+    """Where Stripe sends the customer back after paying."""
+    user_id = customer_required()
+    if not user_id:
+        flash('Please log in to see your payment.')
+        return redirect(url_for('login'))
+
+    session_id = request.args.get('session_id', '')
+    try:
+        _, work_request = load_own_request(request_id, user_id)
+        if work_request is None:
+            flash('That work request could not be found.')
+            return redirect(url_for('customer_dashboard'))
+
+        if work_request.get('PaymentStatus') == 'Paid':
+            flash('Payment received. Thank you!', 'success')
+            return redirect(url_for('customer_dashboard', selected=request_id))
+
+        checkout = stripe.checkout.Session.retrieve(session_id).to_dict()
+        if mark_request_paid(request_id, checkout):
+            flash('Payment received. Thank you!', 'success')
+        else:
+            flash('Your payment hasn\'t gone through yet. If you were charged, it will show here shortly.')
+    except Exception:
+        app.logger.exception('Checking Stripe payment failed.')
+        flash('We couldn\'t confirm your payment yet. If you were charged, it will show here shortly.')
+
+    return redirect(url_for('customer_dashboard', selected=request_id))
+
+
+@app.route('/stripe/webhook', methods=['POST'])
+def stripe_webhook():
+    """Stripe tells us about finished payments here, even if the customer closed the tab."""
+    if not STRIPE_WEBHOOK_SECRET:
+        abort(404)
+
+    payload = request.get_data()
+    try:
+        stripe.Webhook.construct_event(
+            payload, request.headers.get('Stripe-Signature', ''), STRIPE_WEBHOOK_SECRET
+        )
+    except Exception:
+        app.logger.warning('Rejected a Stripe webhook with a bad signature.')
+        return 'Bad signature', 400
+
+    event = json.loads(payload)
+    if event.get('type') in ('checkout.session.completed', 'checkout.session.async_payment_succeeded'):
+        checkout = (event.get('data') or {}).get('object') or {}
+        request_id = (checkout.get('metadata') or {}).get('request_id')
+        if request_id:
+            try:
+                mark_request_paid(request_id, checkout)
+            except Exception:
+                app.logger.exception('Recording Stripe payment failed.')
+                return 'Try again', 500
+
+    return '', 200
+
+
+@app.route('/my-requests/<request_id>/pay-in-person', methods=['POST'])
+def choose_pay_in_person(request_id):
+    user_id = customer_required()
+    if not user_id:
+        flash('Please log in to manage your work requests.')
+        return redirect(url_for('login'))
+
+    try:
+        request_ref, work_request = load_own_request(request_id, user_id)
+        if work_request is None:
+            flash('That work request could not be found.')
+            return redirect(url_for('customer_dashboard'))
+
+        problem = payment_problem(work_request)
+        if problem:
+            flash(problem)
+        else:
+            request_ref.update({'PaymentMethod': 'In person'})
+            flash('Got it. You\'ll pay when we do the job.', 'success')
+    except Exception:
+        app.logger.exception('Choosing in-person payment failed.')
+        flash('Unable to save your choice. Please try again.')
+
+    return redirect(url_for('customer_dashboard', selected=request_id))
+
+
+@app.route('/admin/request/<request_id>/price', methods=['POST'])
+def update_request_price(request_id):
+    if session.get('role') != 'admin':
+        flash('You must be logged in as an admin.')
+        return redirect(url_for('login'))
+
+    price_cents = parse_amount_to_cents(request.form.get('Price'))
+    if price_cents is None or price_cents < MIN_ONLINE_PAYMENT_CENTS:
+        flash('Enter a price of at least $0.50.')
+        return redirect(url_for('admin_dashboard'))
+
+    try:
+        request_ref = db.collection('WorkRequests').document(request_id)
+        document = request_ref.get()
+        work_request = (document.to_dict() or {}) if document.exists else None
+        if work_request is None:
+            flash('Work request could not be found.')
+        elif work_request.get('PaymentStatus') == 'Paid':
+            flash('This job is already paid for, so its price can\'t change.')
+        else:
+            request_ref.update({'PriceCents': price_cents})
+            flash(f'Price updated to {format_cents(price_cents)}.')
+    except Exception:
+        app.logger.exception('Updating job price failed.')
+        flash('Unable to update the price.')
+
+    return redirect(url_for('admin_dashboard'))
+
+
+@app.route('/admin/request/<request_id>/mark-paid', methods=['POST'])
+def mark_paid_in_person(request_id):
+    if session.get('role') != 'admin':
+        flash('You must be logged in as an admin.')
+        return redirect(url_for('login'))
+
+    try:
+        request_ref = db.collection('WorkRequests').document(request_id)
+        document = request_ref.get()
+        work_request = (document.to_dict() or {}) if document.exists else None
+        if work_request is None:
+            flash('Work request could not be found.')
+        elif work_request.get('Status') != 'Accepted' or not isinstance(work_request.get('PriceCents'), int):
+            flash('Only approved jobs with a price can be marked paid.')
+        elif work_request.get('PaymentStatus') == 'Paid':
+            flash('This job is already marked paid.')
+        else:
+            request_ref.update({
+                'PaymentStatus': 'Paid',
+                'PaymentMethod': 'In person',
+                'AmountPaidCents': work_request['PriceCents'],
+                'PaidAt': datetime.now(timezone.utc),
+            })
+            flash(f'Marked {format_cents(work_request["PriceCents"])} as paid in person.')
+    except Exception:
+        app.logger.exception('Marking job paid failed.')
+        flash('Unable to mark this job paid.')
+
+    return redirect(url_for('admin_dashboard'))
 
 
 # PROFILE
@@ -1419,4 +1729,5 @@ def logout():
 
 # RUN APPLICATION
 if __name__ == '__main__':
-    app.run(debug=True)
+    # Port 5000 is taken by macOS AirPlay Receiver, which answers localhost:5000 with a blank page.
+    app.run(debug=True, port=int(os.environ.get('PORT', 5001)))
