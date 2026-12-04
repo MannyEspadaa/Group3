@@ -45,6 +45,7 @@
         <div class="admin-tabs">
             <button type="button" class="status-tab active" data-filter="Awaiting Review">Awaiting review</button>
             <button type="button" class="status-tab" data-filter="Accepted">Accepted</button>
+            <button type="button" class="status-tab" data-filter="Completed">Completed</button>
             <button type="button" class="status-tab" data-filter="Denied">Denied</button>
             <button type="button" class="status-tab" data-filter="All">All requests</button>
         </div>
@@ -67,7 +68,7 @@
                             <p>{{ work_request.get('FirstName', '') }} {{ work_request.get('LastName', '') }}</p>
                             <p>{{ work_request.get('Address', '') }}</p>
                             <p>Submitted: {{ work_request.get('SubmittedDate', 'Not available') }}</p>
-                            <span class="status-badge {% if current_status == 'Accepted' %}accepted{% elif current_status == 'Denied' %}denied{% else %}pending{% endif %}">
+                            <span class="status-badge {% if current_status in ['Accepted', 'Completed'] %}accepted{% elif current_status == 'Denied' %}denied{% else %}pending{% endif %}">
                                 {% if current_status == 'Pending' %}Awaiting Review{% else %}{{ current_status }}{% endif %}
                             </span>
                         </button>
@@ -87,7 +88,7 @@
                                 </div>
                                 <div class="details-status">
                                     <small>Request status</small>
-                                    <span class="status-badge {% if current_status == 'Accepted' %}accepted{% elif current_status == 'Denied' %}denied{% else %}pending{% endif %}">
+                                    <span class="status-badge {% if current_status in ['Accepted', 'Completed'] %}accepted{% elif current_status == 'Denied' %}denied{% else %}pending{% endif %}">
                                         {% if current_status == 'Pending' %}Awaiting Review{% else %}{{ current_status }}{% endif %}
                                     </span>
                                 </div>
@@ -174,9 +175,11 @@
                                 </div>
 
                                 <div class="edit-controls">
-                                    <button type="button" class="edit-request-button">Edit request</button>
-                                    <button type="submit" class="save-request-button" hidden>Save changes</button>
-                                    <button type="button" class="cancel-edit-button" hidden>Cancel</button>
+                                    {% if current_status not in ['Denied', 'Completed'] %}
+                                        <button type="button" class="edit-request-button">Edit request</button>
+                                        <button type="submit" class="save-request-button" hidden>Save changes</button>
+                                        <button type="button" class="cancel-edit-button" hidden>Cancel</button>
+                                    {% endif %}
                                 </div>
                             </form>
 
@@ -224,7 +227,7 @@
                                 <div class="request-actions">
                                     <p>{% if work_request.get('Status') == 'Accepted' %}Change this request's status if plans change.{% else %}Enter the price to accept this request, or deny it if you're unable to help.{% endif %}</p>
                                     <div class="action-buttons">
-                                        {% if work_request.get('Status') != 'Accepted' %}
+                                        {% if work_request.get('Status') != 'Accepted' and current_status != 'Denied' %}
                                             <form class="accept-form" method="POST" action="{{ url_for('update_work_request_status', request_id=rid) }}">
                                                 <input type="hidden" name="status" value="Accepted">
                                                 <label for="accept-price-{{ loop.index }}">Price ($)</label>
@@ -236,13 +239,22 @@
                                                 </div>
                                             </form>
                                         {% endif %}
-                                        {% if work_request.get('Status') != 'Denied' %}
+                                        {% if work_request.get('Status') != 'Denied' and current_status != 'Completed' %}
                                             <form method="POST" action="{{ url_for('update_work_request_status', request_id=rid) }}">
                                                 <input type="hidden" name="status" value="Denied">
                                                 <button type="submit" class="deny-button">Deny work</button>
                                             </form>
                                         {% endif %}
                                     </div>
+                                </div>
+                            {% endif %}
+
+                            {% if work_request.get('Status') == 'Accepted' and current_status != 'Completed' %}
+                                <div class="request-actions">
+                                    <p>Mark this job completed when the work is finished.</p>
+                                    <form method="POST" action="{{ url_for('mark_work_request_completed', request_id=rid) }}">
+                                        <button type="submit" class="accept-button">Mark as completed</button>
+                                    </form>
                                 </div>
                             {% endif %}
                         </div>
@@ -486,6 +498,8 @@
             const cancelButton = form.querySelector('.cancel-edit-button');
             const fields = Array.from(form.querySelectorAll('input[name], textarea[name], select[name]'));
             let originalValues = [];
+
+            if (!editButton) return;
 
             editButton.addEventListener('click', () => {
                 originalValues = fields.map(field => field.value);
