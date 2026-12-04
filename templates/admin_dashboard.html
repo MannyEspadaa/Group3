@@ -268,6 +268,36 @@
             </div>
         {% endif %}
 
+        <section class="admin-photos" id="complaints">
+            <div class="admin-photos-heading">
+                <h2>Customer complaints <small>({{ complaints | length }})</small></h2>
+                <p>Review reports about completed jobs.</p>
+            </div>
+            {% if complaints %}
+                {% for complaint in complaints %}
+                    <article class="admin-photo-group">
+                        <h3>{{ complaint.get('Service', 'Completed job') }} — {{ complaint.get('CustomerName', 'Customer') }}</h3>
+                        <p><strong>Submitted:</strong>
+                            {% if complaint.get('CreatedAt') and complaint.get('CreatedAt').strftime is defined %}
+                                {{ complaint.get('CreatedAt').strftime('%b %d, %Y at %I:%M %p') }}
+                            {% else %}
+                                Not available
+                            {% endif %}
+                        </p>
+                        <p><strong>Email:</strong> {{ complaint.get('CustomerEmail', 'Not provided') }}
+                            {% if complaint.get('CustomerPhone') %} · <strong>Phone:</strong> {{ complaint.get('CustomerPhone') }}{% endif %}
+                        </p>
+                        <p><strong>Address:</strong> {{ complaint.get('Address', 'Not provided') }}</p>
+                        <p><strong>Work request:</strong> {{ complaint.get('RequestID', '') }}</p>
+                        <p><strong>Status:</strong> {{ complaint.get('Status', 'Open') }}</p>
+                        <blockquote>{{ complaint.get('Description', '') }}</blockquote>
+                    </article>
+                {% endfor %}
+            {% else %}
+                <p class="admin-photo-empty">No customer complaints yet.</p>
+            {% endif %}
+        </section>
+
         <!-- WORK PHOTOS -->
         <div class="admin-photos" id="work-photos">
             <div class="admin-photos-heading">

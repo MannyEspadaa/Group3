@@ -216,6 +216,28 @@
                                 <a class="job-call" href="{{ phone_href }}">Call {{ BUSINESS_PHONES[0] }}</a>
                             </div>
 
+                            {% if work_request.get('DashboardStatus') == 'Completed' %}
+                                {% set complaint = complaints.get(work_request.get('RequestID')) %}
+                                <section class="job-group" aria-labelledby="complaint-heading-{{ idx }}">
+                                    <h3 id="complaint-heading-{{ idx }}">Issue with this job?</h3>
+                                    {% if complaint %}
+                                        <p class="field-note">Your complaint was submitted. Our team will review it.</p>
+                                        <p>{{ complaint.get('Description', '') }}</p>
+                                    {% else %}
+                                        <p class="field-note">Tell us if the completed work wasn't done right.</p>
+                                        <form method="POST"
+                                              action="{{ url_for('submit_job_complaint', request_id=work_request.get('RequestID')) }}">
+                                            <div class="detail-field">
+                                                <label for="complaint-{{ idx }}">Describe the issue</label>
+                                                <textarea id="complaint-{{ idx }}" name="Complaint" rows="4"
+                                                          minlength="10" maxlength="2000" required></textarea>
+                                            </div>
+                                            <button type="submit" class="primary-button">Submit complaint</button>
+                                        </form>
+                                    {% endif %}
+                                </section>
+                            {% endif %}
+
                             {% if errs %}
                                 <p class="notice notice-error" role="alert">
                                     Your changes weren't saved. Fix the {{ 'field' if errs|length == 1 else errs|length ~ ' fields' }} marked below and save again.
