@@ -39,10 +39,12 @@
         {% if requests %}
             {% set approved_count = requests | selectattr('Status', 'equalto', 'Accepted') | list | length %}
             {% set denied_count = requests | selectattr('Status', 'equalto', 'Denied') | list | length %}
+            {% set completed_count = requests | selectattr('DashboardStatus', 'equalto', 'Completed') | list | length %}
             {% set tab_list = [
                 ('All', 'All', requests | length),
                 ('Pending', 'Pending', requests | length - approved_count - denied_count),
-                ('Accepted', 'Approved', approved_count),
+                ('Accepted', 'Approved', approved_count - completed_count),
+                ('Completed', 'Completed', completed_count),
                 ('Denied', 'Denied', denied_count)
             ] %}
             <div class="admin-tabs" role="group" aria-label="Show requests">
@@ -63,7 +65,7 @@
                         <button type="button"
                                 class="request-list-card"
                                 data-request-id="{{ work_request.get('RequestID') }}"
-                                data-status="{{ status }}"
+                                data-status="{{ work_request.get('DashboardStatus', status) }}"
                                 aria-controls="job-panel-{{ loop.index }}">
                             <span class="request-card-top">
                                 <strong>{{ work_request.get('Service', 'Work request') }}</strong>
@@ -381,12 +383,13 @@
             const emptyText = {
                 Pending: 'Nothing is waiting for review right now.',
                 Accepted: 'No approved jobs yet.',
+                Completed: 'No completed jobs yet.',
                 Denied: 'None of your requests have been denied.',
                 All: 'You have no requests yet.'
             };
             const filterStatus = document.getElementById('filter-status');
             // Filter names as they appear in the address bar, e.g. ?status=approved.
-            const urlNames = { All: 'all', Pending: 'pending', Accepted: 'approved', Denied: 'denied' };
+            const urlNames = { All: 'all', Pending: 'pending', Accepted: 'approved', Completed: 'completed', Denied: 'denied' };
             let currentFilter = 'All';
             let currentId = null;
 
