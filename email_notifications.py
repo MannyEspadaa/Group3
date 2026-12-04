@@ -86,6 +86,33 @@ Please log in to the admin dashboard to review this request.
     return send_email(admin_emails, subject, body)
 
 
+def send_new_complaint_email(complaint):
+    """Notify administrators when a customer reports a completed-job issue."""
+
+    admin_emails = os.environ.get(
+        'ADMIN_NOTIFICATION_EMAILS', ''
+    ).split(',')
+
+    subject = 'New Customer Complaint - Universal Power Washing'
+    body = f"""
+A customer has submitted a complaint about a completed job.
+
+Customer: {complaint.get('CustomerName', '')}
+Email: {complaint.get('CustomerEmail', '')}
+Phone: {complaint.get('CustomerPhone', '')}
+Service: {complaint.get('Service', '')}
+Address: {complaint.get('Address', '')}
+Work request ID: {complaint.get('RequestID', '')}
+
+Complaint:
+{complaint.get('Description', '')}
+
+Please log in to the admin dashboard to review this complaint.
+"""
+
+    return send_email(admin_emails, subject, body)
+
+
 def send_request_status_email(work_request, status):
     """Notify a customer when their request is accepted or denied."""
 
