@@ -5,126 +5,144 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Home | Universal Power Washing</title>
 
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    {% include '_head.html' %}
 </head>
 
-<body>
-    <!-- Navigation -->
-    <header class="home-header">
-        <a class="home-logo" href="{{ url_for('home') }}">Universal Power Washing</a>
-        <nav aria-label="Main navigation">
-            <a class="active" href="{{ url_for('home') }}">Home</a>
-            <a href="#services">Our Services</a>
-            {% if session.get('role') == 'admin' %}
-                <a href="{{ url_for('admin_dashboard') }}">Admin Dashboard</a>
-                <a href="{{ url_for('logout') }}">Log out</a>
-            {% elif session.get('user_id') %}
-                <a href="{{ url_for('profile') }}">Profile</a>
-                <a href="{{ url_for('customer_dashboard') }}">My Requests</a>
-                <a href="{{ url_for('logout') }}">Log out</a>
-            {% else %}
-                <a class="login-link" href="{{ url_for('login') }}">Log in</a>
-            {% endif %}
-
-            {% if session.get('user_id') and session.get('role') != 'admin' %}
-                <a class="nav-button" href="{{ url_for('request_work') }}">Request Work <span>→</span></a>
-            {% elif session.get('role') != 'admin' %}
-                <a class="nav-button" href="{{ url_for('login') }}">Request Work <span>→</span></a>
-            {% endif %}
-        </nav>
-    </header>
+{% from '_icons.html' import icon %}
+{% set home_services = [
+    {'slug': 'powerwashing', 'name': 'Powerwashing', 'icon': 'spray', 'tone': 'deep',
+     'text': 'Driveways, siding, decks, patios, and more. We blast away dirt, mold, and grime so your property looks like new.',
+     'tags': 'Residential · Commercial'},
+    {'slug': 'yard-clean-up', 'name': 'Yard Clean Up', 'icon': 'leaf', 'tone': 'teal',
+     'text': 'Overgrown hedges, leaf-filled gutters and garden beds.',
+     'tags': 'Hedge Trimming · Garden Cleanups · Gutter Cleaning'},
+    {'slug': 'junk-removal', 'name': 'Junk Removal', 'icon': 'truck', 'tone': 'slate',
+     'text': 'Old furniture, yard debris, or a full clean-out, hauled away.',
+     'tags': 'Bulk Pickup · Dump Trailer Delivery'},
+    {'slug': 'home-improvement', 'name': 'Home Improvement', 'icon': 'house', 'tone': 'sky',
+     'text': 'Fresh paint, clean carpets, and the small fixes around the house.',
+     'tags': 'Carpet Shampooing · Steam Cleaning · Painting · Maintenance'}
+] %}
+{% if session.get('role') == 'admin' %}
+    {% set main_href, main_label = url_for('admin_dashboard'), 'Open the admin dashboard' %}
+{% elif session.get('user_id') %}
+    {% set main_href, main_label = url_for('request_work'), 'Request a free quote' %}
+{% else %}
+    {% set main_href, main_label = url_for('login'), 'Request a free quote' %}
+{% endif %}
+<body class="home-page">
     <main>
-        <!-- Hero Section -->
-        <section class="home-hero">
-            <div class="hero-content">
-                <span class="eyebrow">PROPERTY CARE, MADE EASY</span>
-                <h1>Cleaner spaces.<br>
-                    Less to manage.</h1>
-                <p>Powerwashing, yard cleanup, junk removal, and home improvement—handled with care.</p>
-                <div class="hero-buttons">
-                    {% if session.get('role') == 'admin' %}
-                        <a class="primary-button" href="{{ url_for('admin_dashboard') }}">Admin Dashboard <span>→</span></a>
-                    {% elif session.get('user_id') %}
-                        <a class="primary-button" href="{{ url_for('request_work') }}">Request Work <span>→</span></a>
-                    {% else %}
-                        <a class="primary-button" href="{{ url_for('login') }}">Request Work <span>→</span></a>
-                    {% endif %}
-                    <a class="secondary-button" href="#services">Explore Our Services</a>
+        <!-- Hero: the whole first screen is one deep-water panel -->
+        <section class="hero-stage">
+            {% include '_site_header.html' %}
+
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% for category, message in messages %}
+                    <p class="notice home-notice {{ 'notice-success' if category == 'success' else 'notice-error' }}" role="status">{{ message }}</p>
+                {% endfor %}
+            {% endwith %}
+
+            <div class="hero-drop" aria-hidden="true">
+                <span class="hero-orbit"></span>
+                <div class="hero-sphere">
+                    <img src="{{ url_for('static', filename='images/IMG_1157.PNG') }}" alt="" width="1536" height="1024">
                 </div>
-                <div class="hero-note">
-                    <span>✓</span>Tell us what you need. We'll get back to you with a free quote.</div>
             </div>
-            <!-- Logo ridg -->
-            <div class="hero-image-placeholder">
-                <div class="hero-image-placeholder">
-                    <img src="{{ url_for('static', filename='images/IMG_1157.PNG') }}"
-                    alt="Universal Power Washing Logo"
-                    class="hero-logo-image">
+
+            <div class="hero-copy">
+                <h1>
+                    <span class="hero-line">Cleaner spaces.</span>
+                    <span class="hero-line">Less to manage.
+                        <span class="hero-pill" data-rotate aria-label="Powerwashing, yard clean up, junk removal and home improvement">
+                            {% for service in home_services %}
+                                <span class="hero-pill-word" aria-hidden="true">{{ service.name }}</span>
+                            {% endfor %}
+                        </span>
+                    </span>
+                </h1>
+                <p>Powerwashing, yard clean up, junk removal and home improvement. Tell us about the job and we'll get back to you with a free quote.</p>
+                <div class="hero-actions">
+                    <a class="pill-button pill-button--light" href="{{ main_href }}">{{ main_label }} {{ icon('arrow-right', 'icon-inline') }}</a>
+                    <a class="pill-button pill-button--ghost" href="#services">See the services</a>
+                </div>
+            </div>
+
+            <a class="hero-call" href="tel:+1{{ BUSINESS_PHONES[0] | replace('-', '') }}">
+                <span class="hero-call-label">Rather talk it through?</span>
+                <span class="hero-call-number">Call {{ BUSINESS_PHONES[0] }}</span>
+            </a>
+        </section>
+
+        <!-- What we do, said once and plainly; the words light up as you read -->
+        <section class="statement">
+            <span class="statement-mark" aria-hidden="true">{{ icon('spray') }}</span>
+            <p class="statement-text" data-word-reveal>We blast dirt, mold and grime off driveways, siding, decks and patios. We clear overgrown yards, haul away the junk and take care of the small fixes around the house. Tell us about the job and we'll get back to you with a free quote.</p>
+        </section>
+
+        <!-- Services: one in focus, the others waiting at the sides -->
+        <section class="services-stage" id="services" aria-labelledby="services-title" data-stage>
+            <h2 id="services-title" class="stage-title">What we <span class="title-chip" aria-hidden="true">{{ icon('leaf') }}</span> take care of</h2>
+
+            <div class="stage-track">
+                {% for service in home_services %}
+                    <article class="stage-item stage-item--{{ service.tone }}" data-index="{{ loop.index0 }}" id="stage-{{ service.slug }}">
+                        <a class="stage-orb" href="{{ url_for('service_page', slug=service.slug) }}" tabindex="-1" aria-hidden="true">
+                            <span style="view-transition-name: icon-{{ service.slug }}">{{ icon(service.icon) }}</span>
+                        </a>
+                        <div class="stage-text">
+                            <h3>{{ service.name }}</h3>
+                            <p>{{ service.text }}</p>
+                            <p class="stage-tags">{{ service.tags }}</p>
+                            <a class="stage-link" href="{{ url_for('service_page', slug=service.slug) }}">See {{ service.name | lower }} jobs {{ icon('arrow-right', 'icon-inline') }}</a>
+                        </div>
+                    </article>
+                {% endfor %}
+                {# Arrows sit either side of the orb in focus #}
+                <button type="button" class="round-button stage-prev" aria-label="Previous service">{{ icon('chevron-left', 'icon-inline') }}</button>
+                <button type="button" class="round-button stage-next" aria-label="Next service">{{ icon('chevron-right', 'icon-inline') }}</button>
+            </div>
+
+            <div class="stage-controls">
+                <div class="stage-tabs" role="group" aria-label="Choose a service">
+                    {% for service in home_services %}
+                        <button type="button" class="stage-tab" data-index="{{ loop.index0 }}" aria-controls="stage-{{ service.slug }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">
+                            <span class="stage-tab-icon" aria-hidden="true">{{ icon(service.icon) }}</span>{{ service.name }}
+                        </button>
+                    {% endfor %}
                 </div>
             </div>
         </section>
-               <!-- Services Section -->
-        <section class="services-section" id="services">
-            <div class="section-heading">
-                <h2>What We Do.</h2>
-                <p>One-off jobs or regular upkeep.</p>
-            </div>
-            <div class="services-grid">
-                <a class="service-card service-card-link" href="{{ url_for('service_page', slug='powerwashing') }}">
-                    <div class="service-icon">♨</div>
-                    <div class="service-content">
-                        <h3>Powerwashing</h3>
-                        <p>Clean surfaces, inside and out.</p>
-                        <span>Residential · Commercial</span>
-                    </div>
-                </a>
-                <a class="service-card service-card-link" href="{{ url_for('service_page', slug='yard-clean-up') }}">
-                    <div class="service-icon">♣</div>
-                    <div class="service-content">
-                        <h3>Yard Clean Up</h3>
-                        <p>Yard cleanup and maintenance made easy.</p>
-                        <span>Hedge Trimming · Garden Cleanups · Gutter Cleaning</span>
-                    </div>
-                </a>
-                <a class="service-card service-card-link" href="{{ url_for('service_page', slug='junk-removal') }}">
-                    <div class="service-icon">♧</div>
-                    <div class="service-content">
-                        <h3>Junk Removal</h3>
-                        <p>Fast, reliable junk removal.</p>
-                        <span>Bulk Pickup · Dump Trailer Delivery</span>
-                    </div>
-                </a>
-                <a class="service-card service-card-link" href="{{ url_for('service_page', slug='home-improvement') }}">
-                    <div class="service-icon">⌂</div>
-                    <div class="service-content">
-                        <h3>Home Improvement</h3>
-                        <p>Painting, cleaning, and maintenance to keep your home looking its best.</p>
-                        <span>Carpet Shampooing · Steam Cleaning · Painting · Maintenance</span>
-                    </div>
-                </a>
-            </div>
-        </section>
-        <!-- Account Banner -->
-        <section class="account-banner">
+
+        <!-- Account -->
+        <section class="account-panel">
             <div>
                 <h2>Your requests, all in one place.</h2>
+                {% if session.get('role') == 'admin' %}
+                <p>Review new requests and approve or deny them.</p>
+                {% elif session.get('user_id') %}
+                <p>See where each job stands, or change the details while we're still reviewing it.</p>
+                {% else %}
                 <p>Create an account to send work requests and keep track of them.</p>
+                {% endif %}
             </div>
             {% if session.get('role') == 'admin' %}
-                <a class="banner-button" href="{{ url_for('admin_dashboard') }}">Admin Dashboard <span>→</span></a>
+                <a class="pill-button" href="{{ url_for('admin_dashboard') }}">Admin dashboard {{ icon('arrow-right', 'icon-inline') }}</a>
             {% elif session.get('user_id') %}
-                <a class="banner-button" href="{{ url_for('customer_dashboard') }}">View Your Requests <span>→</span></a>
+                <a class="pill-button" href="{{ url_for('customer_dashboard') }}">See my requests {{ icon('arrow-right', 'icon-inline') }}</a>
             {% else %}
-                <a class="banner-button" href="{{ url_for('login') }}">Create an Account <span>→</span></a>
+                <a class="pill-button" href="{{ url_for('register') }}">Create an account {{ icon('arrow-right', 'icon-inline') }}</a>
             {% endif %}
         </section>
     </main>
-    <!-- Footer -->
-    <footer class="home-footer">
-        <div>
-            <strong>Universal Power Washing</strong>
-            <p>© 2026 Universal Power Washing. All rights reserved.</p>
+
+    <footer class="site-footer">
+        <strong>Universal Power Washing</strong>
+        <div class="site-footer-phones">
+            {% for phone in BUSINESS_PHONES %}
+                <a href="tel:+1{{ phone | replace('-', '') }}">{{ phone }}</a>
+            {% endfor %}
         </div>
+        <p>© 2026 Universal Power Washing. All rights reserved.</p>
     </footer>
 </body>
 </html>

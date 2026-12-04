@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+{% from '_icons.html' import icon %}
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -6,21 +7,12 @@
 
     <title>Request Work | Universal Power Washing</title>
 
-    <link rel="stylesheet"
-          href="{{ url_for('static', filename='css/style.css') }}">
+    {% include '_head.html' %}
 </head>
 
 <body class="request-page">
     <!-- Navigation -->
-    <header class="home-header">
-        <a class="home-logo" href="{{ url_for('home') }}">Universal Power Washing</a>
-        <nav aria-label="Main navigation">
-            <a href="{{ url_for('home') }}">Home</a>
-            <a href="{{ url_for('home') }}#services">Our Services</a>
-            <a href="{{ url_for('customer_dashboard') }}">My Requests</a>
-            <a class="nav-button" href="{{ url_for('request_work') }}">Request Work →</a>
-        </nav>
-    </header>
+    {% include '_site_header.html' %}
     <main class="request-main">
         <!-- Page Heading -->
         <div class="request-heading">
@@ -115,18 +107,18 @@
                     <!-- SUBMIT -->
                     <div class="request-submit">
                         <p>This is a request for a quote, not a confirmed booking. Your preferred date is subject to availability.</p>
-                        <button type="submit">Submit request →</button>
+                        <button type="submit">Submit request {{ icon('arrow-right', 'icon-inline') }}</button>
                     </div>
                 </form>
             </section>
             <!-- RIGHT SIDE INFORMATION -->
             <aside class="request-sidebar">
                 <div class="request-info-card request-blue-card">
-                    <div class="request-info-icon">✓</div>
+                    <div class="request-info-icon">{{ icon('check') }}</div>
                     <h2>Send it. Save it. Relax.</h2>
-                    <p>Once submitted, your request will be saved in My Account, so you can find the details anytime.</p>
+                    <p>Once submitted, your request will be saved in My requests, so you can find the details anytime.</p>
                     <div class="signed-in">
-                        <span class="request-info-icon">●</span>
+                        <span class="request-info-icon">{{ icon('dot', 'icon-inline') }}</span>
                         <div>
                             <small>Signed in as</small>
                             <p>{{ customer.Email }}</p>
@@ -136,21 +128,21 @@
                 <div class="request-info-card">
                     <h2>What happens next?</h2>
                     <div class="request-step">
-                        <span class="request-step-icon">✓</span>
+                        <span class="request-step-icon">{{ icon('check', 'icon-inline') }}</span>
                         <div>
                             <strong>We review your request</strong>
                             <p>We'll take a look at the job and your preferred date.</p>
                         </div>
                     </div>
                     <div class="request-step">
-                        <span class="request-step-icon">○</span>
+                        <span class="request-step-icon">{{ icon('dot', 'icon-inline') }}</span>
                         <div>
                             <strong>We get in touch</strong>
                             <p>We'll discuss the details and share a quote.</p>
                         </div>
                     </div>
                     <div class="request-step">
-                        <span class="request-step-icon">✓</span>
+                        <span class="request-step-icon">{{ icon('check', 'icon-inline') }}</span>
                         <div>
                             <strong>You give us the go-ahead</strong>
                             <p>We'll agree on a date before any work begins.</p>

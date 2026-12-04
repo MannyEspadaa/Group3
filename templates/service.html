@@ -5,36 +5,22 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ service.name }} | Universal Power Washing</title>
 
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    {% include '_head.html' %}
 </head>
 
+{% from '_icons.html' import icon %}
 <body class="request-page">
 
     <!-- Navigation -->
-    <header class="home-header">
-        <a class="home-logo" href="{{ url_for('home') }}">Universal Power Washing</a>
-        <nav aria-label="Main navigation">
-            <a href="{{ url_for('home') }}">Home</a>
-            <a class="active" href="{{ url_for('home') }}#services">Our Services</a>
-            {% if session.get('role') == 'admin' %}
-                <a href="{{ url_for('admin_dashboard') }}">Admin Dashboard</a>
-                <a href="{{ url_for('logout') }}">Log out</a>
-            {% elif session.get('user_id') %}
-                <a href="{{ url_for('profile') }}">Profile</a>
-                <a href="{{ url_for('logout') }}">Log out</a>
-            {% else %}
-                <a class="login-link" href="{{ url_for('login') }}">Log in</a>
-            {% endif %}
-        </nav>
-    </header>
+    {% include '_site_header.html' %}
 
     <main class="request-main">
 
         <!-- Service Heading -->
-        <a class="service-back-link" href="{{ url_for('home') }}#services">← All services</a>
+        <a class="service-back-link" href="{{ url_for('home') }}#services">{{ icon('arrow-left', 'icon-inline') }} All services</a>
 
         <div class="service-page-heading">
-            <div class="service-icon">{{ service.icon }}</div>
+            <div class="service-icon" style="view-transition-name: icon-{{ slug }}">{{ icon(service.icon) }}</div>
             <div>
                 <h1>{{ service.name }}</h1>
                 <p>{{ service.description }}</p>
@@ -58,19 +44,31 @@
             </div>
 
             {% if photos %}
-                <div class="work-photo-grid">
-                    {% for photo in photos %}
-                        <figure class="work-photo">
-                            <a href="{{ url_for('service_photo', photo_id=photo.PhotoID) }}" target="_blank" rel="noopener">
+                <div class="carousel" data-carousel tabindex="0"
+                     aria-roledescription="carousel" aria-label="{{ service.name }} photos">
+                    <div class="carousel-row">
+                        {% for photo in photos %}
+                            <figure class="carousel-slide{% if loop.first %} is-current{% endif %}" aria-roledescription="slide"
+                                    aria-label="{{ loop.index }} of {{ photos | length }}"
+                                    data-caption="{{ photo.Caption or '' }}">
                                 <img src="{{ url_for('service_photo', photo_id=photo.PhotoID) }}"
                                      alt="{{ photo.Caption or service.name ~ ' job' }}"
-                                     loading="lazy">
-                            </a>
-                            {% if photo.Caption %}
-                                <figcaption>{{ photo.Caption }}</figcaption>
-                            {% endif %}
-                        </figure>
-                    {% endfor %}
+                                     draggable="false"
+                                     {% if loop.index > 4 %}loading="lazy"{% endif %}>
+                            </figure>
+                        {% endfor %}
+                    </div>
+
+                    <div class="carousel-bar">
+                        <p class="carousel-caption">{{ photos[0].Caption or '' }}</p>
+                        {% if photos | length > 1 %}
+                            <div class="carousel-controls">
+                                <button type="button" class="carousel-arrow carousel-prev" aria-label="Previous photo">{{ icon('chevron-left', 'icon-inline') }}</button>
+                                <span class="carousel-counter" aria-live="polite">1 / {{ photos | length }}</span>
+                                <button type="button" class="carousel-arrow carousel-next" aria-label="Next photo">{{ icon('chevron-right', 'icon-inline') }}</button>
+                            </div>
+                        {% endif %}
+                    </div>
                 </div>
             {% else %}
                 <div class="work-photo-empty">
@@ -189,7 +187,7 @@
                         <!-- SUBMIT -->
                         <div class="request-submit">
                             <p>This is a request for a quote, not a confirmed booking. Your preferred date is subject to availability.</p>
-                            <button type="submit">Submit request →</button>
+                            <button type="submit">Submit request {{ icon('arrow-right', 'icon-inline') }}</button>
                         </div>
                     </form>
                 </section>
@@ -199,7 +197,7 @@
                         <h2>What happens next?</h2>
 
                         <div class="request-step">
-                            <span class="request-step-icon">✓</span>
+                            <span class="request-step-icon">{{ icon('check', 'icon-inline') }}</span>
                             <div>
                                 <strong>We review your request</strong>
                                 <p>We'll take a look at the job and your preferred date.</p>
@@ -207,7 +205,7 @@
                         </div>
 
                         <div class="request-step">
-                            <span class="request-step-icon">○</span>
+                            <span class="request-step-icon">{{ icon('dot', 'icon-inline') }}</span>
                             <div>
                                 <strong>We get in touch</strong>
                                 <p>We'll discuss the details and share a quote.</p>
@@ -215,7 +213,7 @@
                         </div>
 
                         <div class="request-step">
-                            <span class="request-step-icon">✓</span>
+                            <span class="request-step-icon">{{ icon('check', 'icon-inline') }}</span>
                             <div>
                                 <strong>You give us the go-ahead</strong>
                                 <p>We'll agree on a date before any work begins.</p>
@@ -228,13 +226,13 @@
         {% elif session.get('role') == 'admin' %}
             <div class="service-request-cta">
                 <p>You're signed in as an admin. Customers will see the request form here.</p>
-                <a class="primary-button" href="{{ url_for('admin_dashboard') }}#work-photos">Manage work photos →</a>
+                <a class="primary-button" href="{{ url_for('admin_dashboard') }}#work-photos">Manage work photos {{ icon('arrow-right', 'icon-inline') }}</a>
             </div>
 
         {% else %}
             <div class="service-request-cta">
                 <p>Log in or create a free account to request {{ service.name | lower }}.</p>
-                <a class="primary-button" href="{{ url_for('login') }}">Log in to request work →</a>
+                <a class="primary-button" href="{{ url_for('login') }}">Log in to request work {{ icon('arrow-right', 'icon-inline') }}</a>
             </div>
         {% endif %}
 
@@ -248,5 +246,6 @@
         </div>
     </footer>
 
+    <script src="{{ url_for('static', filename='js/carousel.js') }}" defer></script>
 </body>
 </html>

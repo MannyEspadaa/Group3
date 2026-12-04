@@ -1,0 +1,15 @@
+{# Shared <head> items: fonts, stylesheets and the motion script. Include inside <head>.
+   world.css is the customer-facing look; the admin dashboard keeps the older one. #}
+<script>document.documentElement.classList.add('js');</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+{% if request.endpoint == 'admin_dashboard' %}
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600&display=swap">
+{% else %}
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Urbanist:wght@300;400;500;600&display=swap">
+{% endif %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+{% if request.endpoint != 'admin_dashboard' %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/world.css') }}">
+{% endif %}
+<script src="{{ url_for('static', filename='js/site.js') }}" defer></script>

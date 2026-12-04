@@ -1,180 +1,300 @@
 <!DOCTYPE html>
+{% from '_icons.html' import icon %}
+{# Field error helpers: tie each message to its field with aria-describedby. #}
+{% macro err_attrs(errs, name, idx) -%}
+{%- if errs.get(name) %} aria-invalid="true" aria-describedby="err-{{ name }}-{{ idx }}"{% endif -%}
+{%- endmacro %}
+{% macro err_msg(errs, name, idx) -%}
+{%- if errs.get(name) %}<p class="field-error" id="err-{{ name }}-{{ idx }}">{{ errs[name] }}</p>{% endif -%}
+{%- endmacro %}
+{% set phone_href = 'tel:+1' ~ BUSINESS_PHONES[0] | replace('-', '') %}
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>My Work Requests | Universal Power Washing</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <title>My requests | Universal Power Washing</title>
+    {% include '_head.html' %}
 </head>
 
 <body class="admin-page">
-    <header class="admin-header">
-        <a href="{{ url_for('home') }}" class="admin-logo">Universal Power Washing</a>
-        <nav aria-label="Main navigation">
-            <a href="{{ url_for('home') }}">Home</a>
-            <a href="{{ url_for('request_work') }}">Request work</a>
-            <a href="{{ url_for('profile') }}">My profile</a>
-        </nav>
-        <div class="admin-header-right">
-            <span class="admin-account">♧ {{ session.get('first_name', 'Customer') }}'s account</span>
-            <form action="{{ url_for('logout') }}" method="POST">
-                <button type="submit" class="signout-button">Sign out</button>
-            </form>
-        </div>
-    </header>
+    {% include '_site_header.html' %}
 
     <main class="admin-main">
         <div class="admin-heading">
-            <span class="admin-eyebrow">CUSTOMER ACCOUNT</span>
-            <h1>My work requests</h1>
-            <p>Keep track of your requests and update the details when plans change.</p>
+            <h1>My requests</h1>
+            <p>See where each job stands. You can change the details while we're still reviewing a request.</p>
         </div>
 
-        {% with messages = get_flashed_messages() %}
-            {% if messages %}
-                <div class="admin-error" role="status">
-                    {% for message in messages %}
-                        <p>{{ message }}</p>
-                    {% endfor %}
-                </div>
-            {% endif %}
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% for category, message in messages %}
+                <p class="notice {{ 'notice-success' if category == 'success' else 'notice-error' }}"
+                   role="{{ 'status' if category == 'success' else 'alert' }}">{{ message }}</p>
+            {% endfor %}
         {% endwith %}
 
         {% if error %}
-            <div class="admin-error" role="alert">{{ error }}</div>
+            <p class="notice notice-error" role="alert">{{ error }}</p>
         {% endif %}
 
         {% if requests %}
-            <div class="admin-tabs" aria-label="Filter work requests">
-                <button type="button" class="status-tab" data-filter="Pending">Pending</button>
-                <button type="button" class="status-tab" data-filter="Accepted">Approved</button>
-                <button type="button" class="status-tab active" data-filter="All">All requests</button>
+            {% set approved_count = requests | selectattr('Status', 'equalto', 'Accepted') | list | length %}
+            {% set denied_count = requests | selectattr('Status', 'equalto', 'Denied') | list | length %}
+            {% set tab_list = [
+                ('All', 'All', requests | length),
+                ('Pending', 'Pending', requests | length - approved_count - denied_count),
+                ('Accepted', 'Approved', approved_count),
+                ('Denied', 'Denied', denied_count)
+            ] %}
+            <div class="admin-tabs" role="group" aria-label="Show requests">
+                {% for filter, label, count in tab_list %}
+                    <button type="button" class="status-tab{% if filter == 'All' %} active{% endif %}" data-filter="{{ filter }}"
+                            aria-pressed="{{ 'true' if filter == 'All' else 'false' }}">
+                        {{ label }} <span class="tab-count">{{ count }}</span>
+                    </button>
+                {% endfor %}
             </div>
+            <p class="visually-hidden" aria-live="polite" id="filter-status"></p>
 
             <div class="admin-layout">
-                <aside class="admin-request-list">
+                <aside class="admin-request-list" data-reveal>
                     <h2>Your requests</h2>
                     {% for work_request in requests %}
                         {% set status = work_request.get('Status', 'Pending') %}
                         <button type="button"
                                 class="request-list-card"
                                 data-request-id="{{ work_request.get('RequestID') }}"
-                                data-status="{{ status }}">
+                                data-status="{{ status }}"
+                                aria-controls="job-panel-{{ loop.index }}">
                             <span class="request-card-top">
                                 <strong>{{ work_request.get('Service', 'Work request') }}</strong>
-                                <span class="request-arrow">›</span>
+                                <span class="request-arrow" aria-hidden="true">{{ icon('chevron-right', 'icon-inline') }}</span>
                             </span>
+                            {% if work_request.get('PreferredDate') %}
+                                <span class="request-card-meta">Wanted {{ work_request.get('PreferredDate') | friendly_date }}</span>
+                            {% endif %}
                             <span class="request-card-meta">{{ work_request.get('Address', '') }}, {{ work_request.get('City', '') }}</span>
-                            <span class="request-card-meta">Submitted: {{ work_request.get('SubmittedDate', 'Not available') }}</span>
                             <span class="status-badge {% if status == 'Accepted' %}accepted{% elif status == 'Denied' %}denied{% else %}pending{% endif %}">
                                 {{ work_request.get('DisplayStatus', status) }}
                             </span>
+                            <span class="card-unsaved" hidden>Unsaved changes</span>
                         </button>
                     {% endfor %}
-                    <p class="customer-filter-empty" hidden>No requests in this category.</p>
+                    <div class="customer-filter-empty" hidden>
+                        <p></p>
+                        <button type="button" class="show-all-button">Show all requests</button>
+                    </div>
                 </aside>
 
-                <section class="admin-details">
+                <section class="admin-details job-details" aria-label="Request details">
+                    <button type="button" class="job-back">Back to your requests</button>
                     {% for work_request in requests %}
                         {% set status = work_request.get('Status', 'Pending') %}
-                        {% set can_edit = status in ['Pending', 'Accepted'] %}
-                        <div class="request-detail-panel"
-                             data-request-id="{{ work_request.get('RequestID') }}"
-                             hidden>
-                            <div class="details-heading">
+                        {% set pending = status == 'Pending' %}
+                        {% set approved = status == 'Accepted' %}
+                        {% set can_edit = pending or approved %}
+                        {% set idx = loop.index %}
+                        {% set editing = edit_request_id and edit_request_id == work_request.get('RequestID') %}
+                        {# After a failed save, show what the customer typed, not the stored values. #}
+                        {% set v = edit_values if editing else work_request %}
+                        {% set errs = edit_errors if editing else {} %}
+                        {% set contact_error = errs.get('FirstName') or errs.get('LastName') or errs.get('Email') or errs.get('PhoneNumber') %}
+                        <article class="request-detail-panel job-panel"
+                                 id="job-panel-{{ idx }}"
+                                 data-request-id="{{ work_request.get('RequestID') }}"
+                                 aria-labelledby="job-title-{{ idx }}"
+                                 hidden>
+
+                            <header class="job-head">
                                 <div>
-                                    <h2>Request details</h2>
-                                    <p>
-                                        {% if can_edit %}
-                                            Update your contact or job details below.
-                                        {% else %}
-                                            This request is no longer editable. Contact us if you need help.
-                                        {% endif %}
-                                    </p>
+                                    <h2 id="job-title-{{ idx }}" tabindex="-1">{{ work_request.get('Service', 'Work request') }}</h2>
+                                    <p class="job-where">{{ work_request.get('Address', '') }}, {{ work_request.get('City', '') }}</p>
                                 </div>
-                                <div class="details-status">
-                                    <small>Request status</small>
-                                    <span class="status-badge {% if status == 'Accepted' %}accepted{% elif status == 'Denied' %}denied{% else %}pending{% endif %}">
-                                        {{ work_request.get('DisplayStatus', status) }}
-                                    </span>
-                                </div>
+                                <span class="status-badge {% if approved %}accepted{% elif status == 'Denied' %}denied{% else %}pending{% endif %}">
+                                    {{ work_request.get('DisplayStatus', status) }}
+                                </span>
+                            </header>
+
+                            {# Progress, in the same steps the request form promises. #}
+                            <ol class="job-steps">
+                                <li class="is-done">
+                                    <strong>Request sent</strong>
+                                    <span>{{ work_request.get('SubmittedISO') | friendly_date if work_request.get('SubmittedISO') else work_request.get('SubmittedDate', '') }}</span>
+                                </li>
+                                {% if pending %}
+                                    <li class="is-current" aria-current="step">
+                                        <strong>We review your request</strong>
+                                        <span>We'll look at the job and your preferred date.</span>
+                                    </li>
+                                    <li>
+                                        <strong>We get in touch</strong>
+                                        <span>We'll discuss the details and share a quote.</span>
+                                    </li>
+                                {% elif approved %}
+                                    <li class="is-done">
+                                        <strong>Approved</strong>
+                                        <span>We can take this job.</span>
+                                    </li>
+                                    <li class="is-current" aria-current="step">
+                                        <strong>We get in touch</strong>
+                                        <span>We'll discuss the details, share a quote and agree on a date before any work begins.</span>
+                                    </li>
+                                {% else %}
+                                    <li class="is-stopped" aria-current="step">
+                                        <strong>We can't take this job</strong>
+                                        <span>Call us if you'd like to talk it over, or send a new request.</span>
+                                    </li>
+                                {% endif %}
+                            </ol>
+
+                            <div class="job-actions">
+                                {% if can_edit %}
+                                    <button type="button" class="edit-request-button" aria-controls="job-form-{{ idx }}">Edit request</button>
+                                {% else %}
+                                    <a class="primary-button" href="{{ url_for('request_work') }}">Start a new request</a>
+                                {% endif %}
+                                <a class="job-call" href="{{ phone_href }}">Call {{ BUSINESS_PHONES[0] }}</a>
                             </div>
 
-                            <form class="request-edit-form" method="POST"
-                                  action="{{ url_for('update_customer_work_request', request_id=work_request.get('RequestID')) }}">
-                                <div class="details-grid">
-                                    <div class="detail-field">
-                                        <label for="first-{{ loop.index }}">First name</label>
-                                        <input id="first-{{ loop.index }}" type="text" name="FirstName" value="{{ work_request.get('FirstName', '') }}" maxlength="25" readonly required>
-                                    </div>
-                                    <div class="detail-field">
-                                        <label for="last-{{ loop.index }}">Last name</label>
-                                        <input id="last-{{ loop.index }}" type="text" name="LastName" value="{{ work_request.get('LastName', '') }}" maxlength="25" readonly required>
-                                    </div>
-                                    <div class="detail-field">
-                                        <label for="email-{{ loop.index }}">Email</label>
-                                        <input id="email-{{ loop.index }}" type="email" name="Email" value="{{ work_request.get('Email', '') }}" maxlength="50" readonly required>
-                                    </div>
-                                    <div class="detail-field">
-                                        <label for="phone-{{ loop.index }}">Phone number</label>
-                                        <input id="phone-{{ loop.index }}" type="tel" name="PhoneNumber" value="{{ work_request.get('PhoneNumber', '') }}" readonly>
-                                    </div>
-                                    <div class="detail-field">
-                                        <label for="service-{{ loop.index }}">Service requested</label>
-                                        <select id="service-{{ loop.index }}" name="Service" data-current-service="{{ work_request.get('Service', '') }}" disabled required>
-                                            {% for service in services %}
-                                                <option value="{{ service }}">{{ service }}</option>
-                                            {% endfor %}
-                                        </select>
-                                    </div>
-                                    <div class="detail-field">
-                                        <label for="date-{{ loop.index }}">Preferred date</label>
-                                        <input id="date-{{ loop.index }}" type="date" name="PreferredDate" value="{{ work_request.get('PreferredDate', '') }}" readonly required>
-                                    </div>
-                                    <div class="detail-field">
-                                        <label for="address-{{ loop.index }}">Street address</label>
-                                        <input id="address-{{ loop.index }}" type="text" name="Address" value="{{ work_request.get('Address', '') }}" maxlength="30" readonly required>
-                                    </div>
-                                    <div class="detail-field">
-                                        <label for="city-{{ loop.index }}">City</label>
-                                        <input id="city-{{ loop.index }}" type="text" name="City" value="{{ work_request.get('City', '') }}" maxlength="25" readonly required>
-                                    </div>
-                                    <div class="detail-field">
-                                        <label for="state-{{ loop.index }}">State</label>
-                                        <input id="state-{{ loop.index }}" type="text" name="State" value="{{ work_request.get('State', '') }}" maxlength="2" pattern="[A-Za-z]{2}" readonly required>
-                                    </div>
-                                    <div class="detail-field">
-                                        <label for="zip-{{ loop.index }}">ZIP code</label>
-                                        <input id="zip-{{ loop.index }}" type="text" name="ZipCode" value="{{ work_request.get('ZipCode', '') }}" maxlength="5" pattern="[0-9]{5}" readonly required>
-                                    </div>
-                                    <div class="detail-field">
-                                        <label for="submitted-{{ loop.index }}">Submitted date</label>
-                                        <input id="submitted-{{ loop.index }}" type="text" value="{{ work_request.get('SubmittedDate', 'Not available') }}" readonly>
-                                    </div>
-                                </div>
+                            {% if errs %}
+                                <p class="notice notice-error" role="alert">
+                                    Your changes weren't saved. Fix the {{ 'field' if errs|length == 1 else errs|length ~ ' fields' }} marked below and save again.
+                                </p>
+                            {% endif %}
 
-                                <div class="detail-description">
-                                    <label for="description-{{ loop.index }}">Job description</label>
-                                    <textarea id="description-{{ loop.index }}" name="Description" rows="4" readonly required>{{ work_request.get('Description', work_request.get('Details', '')) }}</textarea>
-                                </div>
+                            <form class="request-edit-form job-form" id="job-form-{{ idx }}" method="POST" novalidate
+                                  action="{{ url_for('update_customer_work_request', request_id=work_request.get('RequestID')) }}"
+                                  {% if editing %}data-start-editing{% endif %}>
+
+                                <fieldset class="job-group">
+                                    <legend>The job</legend>
+                                    <div class="job-grid">
+                                        <div class="detail-field">
+                                            <label for="service-{{ idx }}">Service</label>
+                                            {% if approved %}
+                                                {# Approved jobs keep their service. Read-only inputs still submit their value. #}
+                                                <input id="service-{{ idx }}" type="text" name="Service" value="{{ work_request.get('Service', '') }}" data-original="{{ work_request.get('Service', '') }}" readonly data-locked aria-describedby="locked-{{ idx }}"{{ err_attrs(errs, 'Service', idx) }}>
+                                            {% else %}
+                                                <span class="view-value" aria-hidden="true">{{ v.get('Service', '') }}</span>
+                                                <select id="service-{{ idx }}" name="Service" class="edit-only" data-original="{{ work_request.get('Service', '') }}" disabled required{{ err_attrs(errs, 'Service', idx) }}>
+                                                    {% for service in services %}
+                                                        <option value="{{ service }}" {% if v.get('Service', '') == service %}selected{% endif %}>{{ service }}</option>
+                                                    {% endfor %}
+                                                </select>
+                                            {% endif %}
+                                            {{ err_msg(errs, 'Service', idx) }}
+                                        </div>
+                                        <div class="detail-field">
+                                            {% set stored_date = work_request.get('PreferredDate', '') %}
+                                            <label for="date-{{ idx }}">Preferred date</label>
+                                            <span class="view-value" aria-hidden="true">{{ (v.get('PreferredDate', '') | friendly_date) or 'Not set' }}</span>
+                                            <input id="date-{{ idx }}" type="date" name="PreferredDate" class="edit-only" value="{{ v.get('PreferredDate', '') }}" data-original="{{ stored_date }}"
+                                                   min="{{ [stored_date or today, today] | min }}" readonly required
+                                                   {% if approved %}data-locked aria-describedby="locked-{{ idx }}"{% endif %}{{ err_attrs(errs, 'PreferredDate', idx) }}>
+                                            {{ err_msg(errs, 'PreferredDate', idx) }}
+                                        </div>
+                                    </div>
+                                    {% if approved %}
+                                        <p class="field-note" id="locked-{{ idx }}">The service and date were agreed when we approved this job. Call us if either needs to change.</p>
+                                    {% endif %}
+                                    <div class="detail-field detail-description">
+                                        <label for="description-{{ idx }}">What needs doing</label>
+                                        <textarea id="description-{{ idx }}" name="Description" rows="3" data-original="{{ work_request.get('Description', work_request.get('Details', '')) }}" readonly required{{ err_attrs(errs, 'Description', idx) }}>{{ v.get('Description', v.get('Details', '')) }}</textarea>
+                                        {{ err_msg(errs, 'Description', idx) }}
+                                    </div>
+                                </fieldset>
+
+                                <fieldset class="job-group">
+                                    <legend>The property</legend>
+                                    <div class="job-grid job-grid--address">
+                                        <div class="detail-field job-span">
+                                            <label for="address-{{ idx }}">Street address</label>
+                                            <input id="address-{{ idx }}" type="text" name="Address" value="{{ v.get('Address', '') }}" data-original="{{ work_request.get('Address', '') }}" maxlength="30" autocomplete="street-address" readonly required{{ err_attrs(errs, 'Address', idx) }}>
+                                            {{ err_msg(errs, 'Address', idx) }}
+                                        </div>
+                                        <div class="detail-field">
+                                            <label for="city-{{ idx }}">City</label>
+                                            <input id="city-{{ idx }}" type="text" name="City" value="{{ v.get('City', '') }}" data-original="{{ work_request.get('City', '') }}" maxlength="25" autocomplete="address-level2" readonly required{{ err_attrs(errs, 'City', idx) }}>
+                                            {{ err_msg(errs, 'City', idx) }}
+                                        </div>
+                                        <div class="detail-field">
+                                            <label for="state-{{ idx }}">State</label>
+                                            <input id="state-{{ idx }}" type="text" name="State" value="{{ v.get('State', '') }}" data-original="{{ work_request.get('State', '') }}" maxlength="2" autocomplete="address-level1" readonly required{{ err_attrs(errs, 'State', idx) }}>
+                                            {{ err_msg(errs, 'State', idx) }}
+                                        </div>
+                                        <div class="detail-field">
+                                            <label for="zip-{{ idx }}">ZIP code</label>
+                                            <input id="zip-{{ idx }}" type="text" name="ZipCode" value="{{ v.get('ZipCode', '') }}" data-original="{{ work_request.get('ZipCode', '') }}" maxlength="5" inputmode="numeric" autocomplete="postal-code" readonly required{{ err_attrs(errs, 'ZipCode', idx) }}>
+                                            {{ err_msg(errs, 'ZipCode', idx) }}
+                                        </div>
+                                    </div>
+                                </fieldset>
+
+                                {# Contact details matter least when checking on a job, so they fold away. #}
+                                <details class="job-contact" {% if contact_error %}open{% endif %}>
+                                    <summary>
+                                        <span>Contact details for this request</span>
+                                        <span class="job-contact-summary">{{ work_request.get('FirstName', '') }} {{ work_request.get('LastName', '') }} · {{ work_request.get('Email', '') }}</span>
+                                    </summary>
+                                    <fieldset class="job-group">
+                                        <legend class="visually-hidden">Contact details</legend>
+                                        <div class="job-grid">
+                                            <div class="detail-field">
+                                                <label for="first-{{ idx }}">First name</label>
+                                                <input id="first-{{ idx }}" type="text" name="FirstName" value="{{ v.get('FirstName', '') }}" data-original="{{ work_request.get('FirstName', '') }}" maxlength="25" autocomplete="given-name" readonly required{{ err_attrs(errs, 'FirstName', idx) }}>
+                                                {{ err_msg(errs, 'FirstName', idx) }}
+                                            </div>
+                                            <div class="detail-field">
+                                                <label for="last-{{ idx }}">Last name</label>
+                                                <input id="last-{{ idx }}" type="text" name="LastName" value="{{ v.get('LastName', '') }}" data-original="{{ work_request.get('LastName', '') }}" maxlength="25" autocomplete="family-name" readonly required{{ err_attrs(errs, 'LastName', idx) }}>
+                                                {{ err_msg(errs, 'LastName', idx) }}
+                                            </div>
+                                            <div class="detail-field">
+                                                <label for="email-{{ idx }}">Email</label>
+                                                <input id="email-{{ idx }}" type="email" name="Email" value="{{ v.get('Email', '') }}" data-original="{{ work_request.get('Email', '') }}" maxlength="50" autocomplete="email" readonly required{{ err_attrs(errs, 'Email', idx) }}>
+                                                {{ err_msg(errs, 'Email', idx) }}
+                                            </div>
+                                            <div class="detail-field">
+                                                <label for="phone-{{ idx }}">Phone number</label>
+                                                <input id="phone-{{ idx }}" type="tel" name="PhoneNumber" value="{{ v.get('PhoneNumber', '') or '' }}" data-original="{{ work_request.get('PhoneNumber', '') or '' }}" placeholder="Not provided" autocomplete="tel" readonly{{ err_attrs(errs, 'PhoneNumber', idx) }}>
+                                                {{ err_msg(errs, 'PhoneNumber', idx) }}
+                                            </div>
+                                        </div>
+                                    </fieldset>
+                                </details>
 
                                 {% if can_edit %}
-                                    <div class="edit-controls">
-                                        <button type="button" class="edit-request-button">Edit request</button>
+                                    <div class="edit-controls job-save">
                                         <button type="submit" class="save-request-button" hidden>Save changes</button>
                                         <button type="button" class="cancel-edit-button" hidden>Cancel</button>
                                     </div>
                                 {% endif %}
                             </form>
-                        </div>
+
+                            {% if pending %}
+                                {# Only requests we haven't reviewed can be withdrawn; the server checks too. #}
+                                <div class="job-withdraw">
+                                    <button type="button" class="withdraw-button" aria-haspopup="dialog" data-dialog="withdraw-{{ idx }}">Withdraw this request</button>
+                                </div>
+                                <dialog class="confirm-dialog" id="withdraw-{{ idx }}" aria-labelledby="withdraw-title-{{ idx }}">
+                                    <form method="POST" action="{{ url_for('withdraw_customer_work_request', request_id=work_request.get('RequestID')) }}">
+                                        <h2 id="withdraw-title-{{ idx }}">Withdraw this request?</h2>
+                                        <p>We'll stop reviewing your {{ work_request.get('Service', 'work') | lower }} request for {{ work_request.get('Address', 'this address') }}. This can't be undone, but you can send a new request any time.</p>
+                                        <div class="dialog-actions">
+                                            <button type="submit" class="danger-button">Withdraw request</button>
+                                            <button type="submit" formmethod="dialog" formnovalidate class="dialog-cancel" autofocus>Keep it</button>
+                                        </div>
+                                    </form>
+                                </dialog>
+                            {% endif %}
+                        </article>
                     {% endfor %}
                 </section>
             </div>
         {% elif not error %}
             <div class="no-requests">
-                <h2>No work requests yet</h2>
-                <p>When you submit a request, you can follow its status and edit its details here.</p>
-                <a class="customer-request-link" href="{{ url_for('request_work') }}">Request work →</a>
+                <h2>No requests yet</h2>
+                <p>When you send a request, you can follow it here and change the details while we review it.</p>
+                <a class="customer-request-link" href="{{ url_for('request_work') }}">Request a free quote {{ icon('arrow-right', 'icon-inline') }}</a>
             </div>
         {% endif %}
     </main>
@@ -184,7 +304,7 @@
             <strong>Universal Power Washing</strong>
             <p>© 2026 Universal Power Washing</p>
         </div>
-        <span>My requests</span>
+        <a href="{{ phone_href }}">{{ BUSINESS_PHONES[0] }}</a>
     </footer>
 
     {% if requests %}
@@ -192,20 +312,69 @@
         document.addEventListener('DOMContentLoaded', () => {
             const requestCards = Array.from(document.querySelectorAll('.request-list-card'));
             const detailPanels = Array.from(document.querySelectorAll('.request-detail-panel'));
+            const detailsColumn = document.querySelector('.job-details');
             const tabs = Array.from(document.querySelectorAll('.status-tab'));
             const emptyMessage = document.querySelector('.customer-filter-empty');
+            const layout = document.querySelector('.admin-layout');
+            const backButton = document.querySelector('.job-back');
+            // On phones the list and the details take turns filling the screen.
+            const narrow = window.matchMedia('(max-width: 650px)');
+            const emptyText = {
+                Pending: 'Nothing is waiting for review right now.',
+                Accepted: 'No approved jobs yet.',
+                Denied: 'None of your requests have been denied.',
+                All: 'You have no requests yet.'
+            };
+            const filterStatus = document.getElementById('filter-status');
+            // Filter names as they appear in the address bar, e.g. ?status=approved.
+            const urlNames = { All: 'all', Pending: 'pending', Accepted: 'approved', Denied: 'denied' };
+            let currentFilter = 'All';
+            let currentId = null;
 
-            document.querySelectorAll('select[data-current-service]').forEach(select => {
-                select.value = select.dataset.currentService;
-            });
+            // Keep the filter and the open request in the URL, so reload, back and shared links land in the same place.
+            function syncUrl() {
+                const params = new URLSearchParams();
+                if (currentFilter !== 'All') params.set('status', urlNames[currentFilter]);
+                // On phones the list view names no request, so a reload lands on the list.
+                const detailsOpen = !narrow.matches || layout.classList.contains('is-showing-details');
+                if (currentId && detailsOpen) params.set('selected', currentId);
+                const query = params.toString();
+                history.replaceState(null, '', {{ url_for('customer_dashboard') | tojson }} + (query ? '?' + query : ''));
+            }
 
             function selectRequest(requestId) {
+                currentId = requestId;
                 requestCards.forEach(card => {
-                    card.classList.toggle('selected', card.dataset.requestId === requestId);
+                    const selected = card.dataset.requestId === requestId;
+                    card.classList.toggle('selected', selected);
+                    if (selected) {
+                        card.setAttribute('aria-current', 'true');
+                    } else {
+                        card.removeAttribute('aria-current');
+                    }
                 });
                 detailPanels.forEach(panel => {
                     panel.hidden = panel.dataset.requestId !== requestId;
                 });
+                syncUrl();
+            }
+
+            function setTab(filter) {
+                currentFilter = filter;
+                tabs.forEach(tab => {
+                    const active = tab.dataset.filter === filter;
+                    tab.classList.toggle('active', active);
+                    tab.setAttribute('aria-pressed', active ? 'true' : 'false');
+                });
+            }
+
+            function announce(filter) {
+                const count = requestCards.filter(card => !card.hidden).length;
+                const label = tabs.find(tab => tab.dataset.filter === filter).firstChild.textContent.trim();
+                filterStatus.textContent = count === 0
+                    ? emptyText[filter]
+                    : (filter === 'All' ? 'Showing all ' + count : 'Showing ' + count + ' ' + label.toLowerCase())
+                      + (count === 1 ? ' request' : ' requests');
             }
 
             function applyFilter(filter) {
@@ -218,37 +387,109 @@
                     }
                 });
                 emptyMessage.hidden = firstVisibleCard !== null;
+                emptyMessage.querySelector('p').textContent = emptyText[filter] || '';
+                // With nothing to show, the details column goes away instead of sitting empty.
+                detailsColumn.hidden = firstVisibleCard === null;
                 if (firstVisibleCard) {
                     selectRequest(firstVisibleCard.dataset.requestId);
                 } else {
+                    currentId = null;
                     detailPanels.forEach(panel => panel.hidden = true);
-                    requestCards.forEach(card => card.classList.remove('selected'));
+                    requestCards.forEach(card => {
+                        card.classList.remove('selected');
+                        card.removeAttribute('aria-current');
+                    });
+                    syncUrl();
+                }
+            }
+
+            function showDetails(requestId) {
+                selectRequest(requestId);
+                if (!narrow.matches) return;
+                layout.classList.add('is-showing-details');
+                syncUrl();
+                layout.scrollIntoView({ block: 'start' });
+                const panel = detailPanels.find(p => p.dataset.requestId === requestId);
+                const title = panel && panel.querySelector('h2');
+                if (title) title.focus({ preventScroll: true });
+            }
+
+            function showList() {
+                layout.classList.remove('is-showing-details');
+                syncUrl();
+                const card = requestCards.find(c => c.classList.contains('selected'));
+                if (card) {
+                    card.scrollIntoView({ block: 'center' });
+                    card.focus({ preventScroll: true });
                 }
             }
 
             requestCards.forEach(card => {
-                card.addEventListener('click', () => selectRequest(card.dataset.requestId));
+                card.addEventListener('click', () => showDetails(card.dataset.requestId));
             });
+            backButton.addEventListener('click', showList);
+            // Turning the phone or widening the window shows both columns again.
+            narrow.addEventListener('change', () => layout.classList.remove('is-showing-details'));
             tabs.forEach(tab => {
                 tab.addEventListener('click', () => {
-                    tabs.forEach(item => item.classList.remove('active'));
-                    tab.classList.add('active');
+                    layout.classList.remove('is-showing-details');
+                    setTab(tab.dataset.filter);
                     applyFilter(tab.dataset.filter);
+                    announce(tab.dataset.filter);
+                });
+            });
+            emptyMessage.querySelector('.show-all-button').addEventListener('click', () => {
+                setTab('All');
+                applyFilter('All');
+                announce('All');
+                tabs[0].focus();
+            });
+
+            // Withdraw asks first, in a dialog that names what will happen.
+            document.querySelectorAll('.withdraw-button').forEach(button => {
+                const dialog = document.getElementById(button.dataset.dialog);
+                button.addEventListener('click', () => dialog.showModal());
+                dialog.addEventListener('close', () => button.focus());
+                // A click on the dimmed backdrop closes it, like Keep it.
+                dialog.addEventListener('click', event => {
+                    if (event.target === dialog) dialog.close();
                 });
             });
 
+            // Typed-in changes stay put when switching requests; the card says so,
+            // and leaving the page asks first.
+            const dirtyForms = new Set();
+            let submitting = false;
+            function markDirty(form, dirty) {
+                const id = form.closest('.request-detail-panel').dataset.requestId;
+                const card = requestCards.find(c => c.dataset.requestId === id);
+                if (dirty) { dirtyForms.add(form); } else { dirtyForms.delete(form); }
+                if (card) card.querySelector('.card-unsaved').hidden = !dirty;
+            }
+            window.addEventListener('beforeunload', event => {
+                if (dirtyForms.size && !submitting) {
+                    event.preventDefault();
+                    event.returnValue = '';
+                }
+            });
+
             document.querySelectorAll('.request-edit-form').forEach(form => {
-                const editButton = form.querySelector('.edit-request-button');
+                const panel = form.closest('.request-detail-panel');
+                const editButton = panel.querySelector('.edit-request-button');
                 if (!editButton) {
                     return;
                 }
                 const saveButton = form.querySelector('.save-request-button');
                 const cancelButton = form.querySelector('.cancel-edit-button');
-                const fields = Array.from(form.querySelectorAll('input[name], textarea[name], select[name]'));
-                let originalValues = [];
+                const contact = form.querySelector('.job-contact');
+                // Locked fields (agreed service and date on approved jobs) stay read-only.
+                const fields = Array.from(form.querySelectorAll('input[name], textarea[name], select[name]'))
+                    .filter(field => !field.hasAttribute('data-locked'));
+
+                form.addEventListener('input', () => markDirty(form, true));
+                form.addEventListener('submit', () => { submitting = true; });
 
                 editButton.addEventListener('click', () => {
-                    originalValues = fields.map(field => field.value);
                     fields.forEach(field => {
                         if (field.tagName === 'SELECT') {
                             field.disabled = false;
@@ -256,27 +497,67 @@
                             field.readOnly = false;
                         }
                     });
+                    contact.open = true;
                     editButton.hidden = true;
                     saveButton.hidden = false;
                     cancelButton.hidden = false;
+                    const target = form.querySelector('[aria-invalid="true"]:not([data-locked])') || fields[0];
+                    if (target) target.focus();
                 });
 
+                // Cancel goes back to what is saved, even after a failed save.
                 cancelButton.addEventListener('click', () => {
-                    fields.forEach((field, index) => {
-                        field.value = originalValues[index];
+                    form.querySelectorAll('.field-error').forEach(message => message.remove());
+                    form.querySelectorAll('[aria-invalid]').forEach(field => {
+                        field.removeAttribute('aria-invalid');
+                        if (!field.hasAttribute('data-locked')) field.removeAttribute('aria-describedby');
+                    });
+                    const panelNotice = panel.querySelector('.notice-error');
+                    if (panelNotice) panelNotice.remove();
+                    fields.forEach(field => {
+                        field.value = field.dataset.original ?? field.value;
                         if (field.tagName === 'SELECT') {
                             field.disabled = true;
                         } else {
                             field.readOnly = true;
                         }
                     });
+                    contact.open = false;
+                    markDirty(form, false);
                     editButton.hidden = false;
                     saveButton.hidden = true;
                     cancelButton.hidden = true;
+                    editButton.focus();
                 });
             });
 
-            applyFilter('All');
+            // ?status=approved (from the URL) picks the starting tab.
+            const startName = new URLSearchParams(location.search).get('status');
+            const startFilter = Object.keys(urlNames).find(key => urlNames[key] === startName) || 'All';
+            setTab(startFilter);
+            applyFilter(startFilter);
+
+            // ?selected=<id> (after submitting, saving, or from a link) opens that request.
+            const selectedCard = requestCards.find(card => card.dataset.requestId === {{ (selected_id or '') | tojson }});
+            if (selectedCard) {
+                // A request outside the chosen tab shows under All instead of not at all.
+                if (selectedCard.hidden) {
+                    setTab('All');
+                    applyFilter('All');
+                }
+                if (narrow.matches) {
+                    showDetails(selectedCard.dataset.requestId);
+                } else {
+                    selectRequest(selectedCard.dataset.requestId);
+                    selectedCard.scrollIntoView({ block: 'nearest' });
+                }
+            }
+
+            // A failed save comes back with the form open and the first problem focused.
+            const failedForm = document.querySelector('form[data-start-editing]');
+            if (failedForm) {
+                failedForm.closest('.request-detail-panel').querySelector('.edit-request-button').click();
+            }
         });
         </script>
     {% endif %}

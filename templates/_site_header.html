@@ -1,0 +1,29 @@
+{# One site header for every page a visitor or customer can be signed in on.
+   The current page is marked with aria-current so it reads and looks "you are here". #}
+{% set endpoint = request.endpoint %}
+{% macro nav_link(target, label, current, extra_class='') -%}
+    <a href="{{ target }}"{% if current %} aria-current="page"{% endif %} class="{{ extra_class }}{% if current %} active{% endif %}">{{ label }}</a>
+{%- endmacro %}
+<header class="home-header">
+    <a class="home-logo" href="{{ url_for('home') }}">Universal Power Washing</a>
+    <nav aria-label="Main navigation">
+        {{ nav_link(url_for('home'), 'Home', endpoint == 'home') }}
+        {{ nav_link(url_for('home') ~ '#services', 'Services', endpoint == 'service_page') }}
+        {% if session.get('role') == 'admin' %}
+            {{ nav_link(url_for('admin_dashboard'), 'Admin dashboard', endpoint == 'admin_dashboard') }}
+        {% elif session.get('user_id') %}
+            {{ nav_link(url_for('customer_dashboard'), 'My requests', endpoint == 'customer_dashboard') }}
+            {{ nav_link(url_for('profile'), 'Profile', endpoint == 'profile') }}
+        {% else %}
+            {{ nav_link(url_for('login'), 'Log in', endpoint == 'login', 'login-link') }}
+        {% endif %}
+        {% if session.get('user_id') %}
+            <form class="nav-signout-form" action="{{ url_for('logout') }}" method="POST">
+                <button type="submit" class="nav-signout">Sign out</button>
+            </form>
+        {% endif %}
+        {% if session.get('role') != 'admin' %}
+            {{ nav_link(url_for('request_work') if session.get('user_id') else url_for('login'), 'Request work', endpoint == 'request_work', 'nav-button') }}
+        {% endif %}
+    </nav>
+</header>

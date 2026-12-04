@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Admin Dashboard | Universal Power Washing</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    {% include '_head.html' %}
 </head>
 
 <body class="admin-page">
@@ -15,7 +15,7 @@
             <a href="{{ url_for('home') }}#services">Our services</a>
         </nav>
         <div class="admin-header-right">
-            <span class="admin-account">♧ Admin account</span>
+            <span class="admin-account">Admin account</span>
             <form action="{{ url_for('logout') }}" method="POST">
                 <button type="submit" class="signout-button">Sign out</button>
             </form>
@@ -24,7 +24,6 @@
 
     <main class="admin-main">
         <div class="admin-heading">
-            <span class="admin-eyebrow">ADMIN ACCOUNT</span>
             <h1>Customer work requests</h1>
             <p>Review the details and photos, then manage submitted work requests.</p>
         </div>
@@ -52,7 +51,7 @@
 
         {% if requests %}
             <div class="admin-layout">
-                <aside class="admin-request-list">
+                <aside class="admin-request-list" data-reveal>
                     <h2>Incoming requests</h2>
 
                     {% for work_request in requests %}
@@ -255,7 +254,7 @@
                                         <span>{{ photo.Caption or 'No caption' }}</span>
                                         <form method="POST"
                                               action="{{ url_for('delete_service_photo', photo_id=photo.PhotoID) }}"
-                                              onsubmit="return confirm('Delete this photo? This cannot be undone.');">
+                                              data-undo="Photo deleted" data-undo-target=".work-photo">
                                             <button type="submit" class="photo-delete-button">Delete</button>
                                         </form>
                                     </figcaption>
@@ -276,19 +275,19 @@
             </div>
 
             <div class="expense-totals">
-                <div class="expense-total">
+                <div class="expense-total" data-odometer-card>
                     <span>This month</span>
-                    <strong>{{ expense_summary.month | money }}</strong>
+                    <strong data-odometer="expense-month">{{ expense_summary.month | money }}</strong>
                     <small>{{ expense_summary.month_label }}</small>
                 </div>
-                <div class="expense-total">
+                <div class="expense-total" data-odometer-card>
                     <span>This year</span>
-                    <strong>{{ expense_summary.year | money }}</strong>
+                    <strong data-odometer="expense-year">{{ expense_summary.year | money }}</strong>
                     <small>{{ expense_summary.year_label }}</small>
                 </div>
-                <div class="expense-total">
+                <div class="expense-total" data-odometer-card>
                     <span>All time</span>
-                    <strong>{{ expense_summary.all_time | money }}</strong>
+                    <strong data-odometer="expense-all">{{ expense_summary.all_time | money }}</strong>
                     <small>{{ expenses | length }} expense{{ '' if expenses | length == 1 else 's' }}</small>
                 </div>
             </div>
@@ -352,7 +351,7 @@
                                     <td class="expense-actions">
                                         <form method="POST"
                                               action="{{ url_for('delete_expense', expense_id=expense.ExpenseID) }}"
-                                              onsubmit="return confirm('Delete this expense? This cannot be undone.');">
+                                              data-undo="Expense deleted" data-undo-target="tr">
                                             <button type="submit" class="photo-delete-button">Delete</button>
                                         </form>
                                     </td>

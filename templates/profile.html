@@ -4,14 +4,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>My Profile</title>
+    <title>My profile | Universal Power Washing</title>
 
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    {% include '_head.html' %}
 </head>
-<body>
-    <a href="{{ url_for('home') }}">Back to Home</a>
-    <h1>My Profile</h1>
-    <p>View and manage your customer account information.</p>
+<body class="auth-page">
+    {% include '_site_header.html' %}
+
+    <main>
+    <h1>My profile</h1>
+    <p>Your contact details are used to fill in new work requests.</p>
 
     {% with messages = get_flashed_messages(with_categories=true) %}
         {% if messages %}
@@ -70,7 +72,7 @@
                    title="Enter a 5-digit ZIP code."
                    autocomplete="postal-code">
 
-            <button type="submit">Save Changes</button>
+            <button type="submit">Save changes</button>
         </form>
     </section>
 
@@ -87,14 +89,19 @@
             <label for="new-password">New Password</label>
             <input type="password" id="new-password"
                    name="new_password" minlength="8"
-                   autocomplete="new-password" required>
+                   autocomplete="new-password" aria-describedby="new-password-rules" required>
 
             <label for="confirm-password">Confirm New Password</label>
             <input type="password" id="confirm-password"
                    name="confirm_password" minlength="8"
-                   autocomplete="new-password" required>
+                   autocomplete="new-password" aria-describedby="new-password-rules" required>
 
-            <button type="submit">Update Password</button>
+            <ul class="rule-list" id="new-password-rules" data-rules-for="new-password">
+                <li data-rule="length:8">At least 8 characters</li>
+                <li data-rule="match:confirm-password">Both new passwords match</li>
+            </ul>
+
+            <button type="submit">Update password</button>
         </form>
     </section>
 
@@ -103,8 +110,9 @@
         <p>Finished managing your profile?</p>
 
         <form action="{{ url_for('logout') }}" method="POST">
-            <button type="submit" id="logout-button">Log Out</button>
+            <button type="submit" id="logout-button">Sign out</button>
         </form>
     </section>
+    </main>
 </body>
 </html>

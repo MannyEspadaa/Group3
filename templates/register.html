@@ -3,31 +3,54 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Create an Account | Landscaping Customer Portal</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <title>Create an account | Universal Power Washing</title>
+    {% include '_head.html' %}
 </head>
-<body>
-    <h1>Landscaping Customer Portal</h1>
-    <p>Create an account to get started.</p>
-    <section>
-        <h2>Register</h2>
-        <form id="register-form" method="POST" action="{{ url_for('register') }}">
-            <label for="first">First name</label>
-            <input type="text" id="first" name="first" autocomplete="first" maxlength="100" required>
-            <label for="last">Last name</label>
-            <input type="text" id="last" name="last" autocomplete="last" maxlength="100" required>
-            <label for="email">Email</label>
-            <input type="email" id="email" name="email" autocomplete="email" maxlength="254" required>
-            <label for="password">Password</label>
-            <input type="password" id="password" name="password" autocomplete="new-password" minlength="12" maxlength="128" required>
-            <label for="confirm-password">Confirm password</label>
-            <input type="password" id="confirm-password" name="confirm_password" autocomplete="new-password" minlength="12" maxlength="128" required>
-            <button type="submit">Create Account</button>
-        </form>
-        <p>
-            Already have an account?
-            <a href="{{ url_for('login') }}">Log in</a>
-        </p>
-    </section>
+<body class="auth-page">
+    {% include '_simple_header.html' %}
+
+    <main>
+        <h1>Create an account</h1>
+        <p>You need an account to request work and see where your requests stand.</p>
+
+        {% if error %}
+            <p class="form-error" role="alert">{{ error }}</p>
+        {% endif %}
+
+        <section {% if error %}data-shake{% endif %}>
+            <form id="register-form" method="POST" action="{{ url_for('register') }}">
+                <label for="first">First name</label>
+                <input type="text" id="first" name="first" autocomplete="given-name" maxlength="25"
+                       value="{{ request.form.get('first', '') }}" required>
+
+                <label for="last">Last name</label>
+                <input type="text" id="last" name="last" autocomplete="family-name" maxlength="25"
+                       value="{{ request.form.get('last', '') }}" required>
+
+                <label for="email">Email</label>
+                <input type="email" id="email" name="email" autocomplete="email" maxlength="50"
+                       value="{{ request.form.get('email', '') }}" required>
+
+                <label for="password">Password</label>
+                <input type="password" id="password" name="password" autocomplete="new-password"
+                       minlength="12" maxlength="128" aria-describedby="password-rules" required>
+
+                <label for="confirm-password">Confirm password</label>
+                <input type="password" id="confirm-password" name="confirm_password" autocomplete="new-password"
+                       minlength="12" maxlength="128" aria-describedby="password-rules" required>
+
+                <ul class="rule-list" id="password-rules" data-rules-for="password">
+                    <li data-rule="length:12">At least 12 characters</li>
+                    <li data-rule="match:confirm-password">Both passwords match</li>
+                </ul>
+
+                <button type="submit">Create account</button>
+            </form>
+            <p>
+                Already have an account?
+                <a href="{{ url_for('login') }}">Log in</a>
+            </p>
+        </section>
+    </main>
 </body>
 </html>

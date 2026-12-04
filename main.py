@@ -101,7 +101,7 @@ def upload_too_large(error):
 SERVICES = {
     'powerwashing': {
         'name': 'Powerwashing',
-        'icon': '♨',
+        'icon': 'spray',
         'tagline': 'Clean surfaces, inside and out.',
         'tags': 'Residential · Commercial',
         'description': 'Driveways, siding, decks, patios, and more. '
@@ -110,7 +110,7 @@ SERVICES = {
     },
     'yard-clean-up': {
         'name': 'Yard Clean Up',
-        'icon': '♣',
+        'icon': 'leaf',
         'tagline': 'Yard cleanup and maintenance made easy.',
         'tags': 'Hedge Trimming · Garden Cleanups · Gutter Cleaning',
         'description': 'From overgrown hedges to leaf-filled gutters, '
@@ -118,7 +118,7 @@ SERVICES = {
     },
     'junk-removal': {
         'name': 'Junk Removal',
-        'icon': '♧',
+        'icon': 'truck',
         'tagline': 'Fast, reliable junk removal.',
         'tags': 'Bulk Pickup · Dump Trailer Delivery',
         'description': 'Old furniture, yard debris, or a full clean-out. '
@@ -126,7 +126,7 @@ SERVICES = {
     },
     'home-improvement': {
         'name': 'Home Improvement',
-        'icon': '⌂',
+        'icon': 'house',
         'tagline': 'Painting, cleaning, and maintenance to keep your home looking its best.',
         'tags': 'Carpet Shampooing · Steam Cleaning · Painting · Maintenance',
         'description': 'Fresh paint, clean carpets, and the small fixes '
@@ -326,6 +326,24 @@ def format_cents(cents):
 app.jinja_env.filters['money'] = format_cents
 
 
+def friendly_date(value):
+    """'2026-12-12' -> 'Sat, Dec 12' (adds the year when it isn't this year)."""
+    try:
+        day = date.fromisoformat(str(value))
+    except ValueError:
+        return value or ''
+    label = day.strftime('%a, %b ') + str(day.day)
+    if day.year != date.today().year:
+        label += f', {day.year}'
+    return label
+
+
+app.jinja_env.filters['friendly_date'] = friendly_date
+
+# The business's phone numbers, as printed on its logo.
+app.jinja_env.globals['BUSINESS_PHONES'] = ('732-267-8812', '732-615-8559')
+
+
 def load_expenses():
     """Return every expense, newest date first."""
     expenses = []
@@ -483,7 +501,7 @@ def login():
             session['first_name'] = customer['FirstName']
             session['last_name'] = customer['LastName']
 
-            return redirect(url_for('profile'))
+            return redirect(url_for('customer_dashboard'))
 
         if firebase_admin_unavailable:
             flash('Admin sign-in is temporarily unavailable.')
@@ -602,7 +620,7 @@ def register():
         session['first_name'] = first_name
         session['last_name'] = last_name
 
-        return redirect(url_for('home'))
+        return redirect(url_for('customer_dashboard'))
 
     return render_template('register.html')
 
@@ -809,6 +827,232 @@ def update_work_request_status(request_id):
 
     return redirect(url_for('admin_dashboard'))
 
+
+# CUSTOMER WORK REQUESTS
+# Restored from before commit 1a92529, which removed these routes by accident
+# while the templates still link to them.
+
+CUSTOMER_SERVICE_NAMES = [service['name'] for service in SERVICES.values()]
+
+CUSTOMER_STATUS_LABELS = {
+    'Pending': 'Pending',
+    'Accepted': 'Approved',
+    'Denied': 'Denied',
+}
+
+# Fields a customer may change on their own request.
+CUSTOMER_EDITABLE_FIELDS = (
+    'FirstName', 'LastName', 'PhoneNumber', 'Email', 'Address',
+    'City', 'State', 'ZipCode', 'PreferredDate', 'Service', 'Description'
+)
+
+# Once a job is approved, these are agreed with the business and stay fixed.
+LOCKED_WHEN_APPROVED = ('Service', 'PreferredDate')
+
+
+def load_customer_requests(user_id):
+    """The customer's own work requests, newest first."""
+    documents = db.collection('WorkRequests').where(
+        'CustomerID', '==', str(user_id)
+    ).stream()
+
+    customer_requests = []
+    for document in documents:
+        work_request = document.to_dict() or {}
+        work_request['RequestID'] = document.id
+        work_request['Status'] = work_request.get('Status', 'Pending')
+        work_request['DisplayStatus'] = CUSTOMER_STATUS_LABELS.get(
+            work_request['Status'], work_request['Status']
+        )
+
+        created_at = work_request.get('CreatedAt')
+        if hasattr(created_at, 'strftime'):
+            work_request['SubmittedDate'] = created_at.strftime('%b %d, %Y')
+            work_request['SubmittedISO'] = created_at.date().isoformat()
+        else:
+            work_request['SubmittedDate'] = work_request.get(
+                'SubmittedDate', 'Not available'
+            )
+        customer_requests.append(work_request)
+
+    customer_requests.sort(
+        key=lambda item: (
+            item['CreatedAt'].timestamp()
+            if hasattr(item.get('CreatedAt'), 'timestamp')
+            else 0
+        ),
+        reverse=True
+    )
+    return customer_requests
+
+
+def validate_customer_request(data, stored):
+    """Returns {field: message} for every problem, so each shows by its field."""
+    errors = {}
+
+    for field, label in (('FirstName', 'First name'), ('LastName', 'Last name')):
+        if not data[field]:
+            errors[field] = f'{label} is required.'
+        elif len(data[field]) > 25:
+            errors[field] = f'{label} must be 25 characters or fewer.'
+
+    if not EMAIL_PATTERN.fullmatch(data['Email']) or len(data['Email']) > 50:
+        errors['Email'] = 'Enter a valid email address of 50 characters or fewer.'
+
+    phone_digits = re.sub(r'\D', '', data['PhoneNumber'])
+    if data['PhoneNumber'] and len(phone_digits) not in (10, 11):
+        errors['PhoneNumber'] = 'Enter a 10 or 11 digit phone number, or leave it blank.'
+
+    if not data['Address']:
+        errors['Address'] = 'Street address is required.'
+    elif len(data['Address']) > 30:
+        errors['Address'] = 'Street address must be 30 characters or fewer.'
+
+    if not data['City']:
+        errors['City'] = 'City is required.'
+    elif len(data['City']) > 25:
+        errors['City'] = 'City must be 25 characters or fewer.'
+
+    if not re.fullmatch(r'[A-Z]{2}', data['State']):
+        errors['State'] = 'Use the two-letter state abbreviation, like NJ.'
+
+    if not re.fullmatch(r'\d{5}', data['ZipCode']):
+        errors['ZipCode'] = 'ZIP code must be exactly 5 digits.'
+
+    if data['Service'] not in CUSTOMER_SERVICE_NAMES:
+        errors['Service'] = 'Choose one of the listed services.'
+
+    if not data['Description']:
+        errors['Description'] = 'Tell us a little about the job.'
+
+    try:
+        preferred = date.fromisoformat(data['PreferredDate'])
+        # A date that is already on the request may be in the past by now;
+        # only a newly chosen date has to be today or later.
+        if data['PreferredDate'] != stored.get('PreferredDate') and preferred < date.today():
+            errors['PreferredDate'] = 'Choose today or a later date.'
+    except ValueError:
+        errors['PreferredDate'] = 'Choose a preferred date.'
+
+    if stored.get('Status') == 'Accepted':
+        for field in LOCKED_WHEN_APPROVED:
+            if data[field] != stored.get(field, ''):
+                errors[field] = 'This job is already approved. Call us to change it.'
+
+    return errors
+
+
+def render_customer_dashboard(**extra):
+    return render_template(
+        'customer_dashboard.html',
+        services=CUSTOMER_SERVICE_NAMES,
+        today=date.today().isoformat(),
+        locked_fields=LOCKED_WHEN_APPROVED,
+        **extra
+    )
+
+
+@app.route('/my-requests')
+def customer_dashboard():
+    user_id = session.get('user_id')
+    if session.get('role') != 'customer' or not user_id:
+        flash('Please log in to view your work requests.')
+        return redirect(url_for('login'))
+
+    try:
+        customer_requests = load_customer_requests(user_id)
+    except Exception:
+        app.logger.exception('Loading customer work requests failed.')
+        return render_customer_dashboard(
+            requests=[],
+            error='Unable to load your work requests. Please try again later.'
+        ), 503
+
+    return render_customer_dashboard(
+        requests=customer_requests,
+        selected_id=request.args.get('selected', '')
+    )
+
+
+@app.route('/my-requests/<request_id>/update', methods=['POST'])
+def update_customer_work_request(request_id):
+    user_id = session.get('user_id')
+    if session.get('role') != 'customer' or not user_id:
+        flash('Please log in to update your work request.')
+        return redirect(url_for('login'))
+
+    updated_data = {
+        field: request.form.get(field, '').strip()
+        for field in CUSTOMER_EDITABLE_FIELDS
+    }
+    updated_data['Email'] = updated_data['Email'].lower()
+    updated_data['State'] = updated_data['State'].upper()
+
+    try:
+        request_ref = db.collection('WorkRequests').document(request_id)
+        document = request_ref.get()
+        work_request = (document.to_dict() or {}) if document.exists else None
+
+        # Someone else's request looks exactly like a missing one.
+        if work_request is None or str(work_request.get('CustomerID')) != str(user_id):
+            flash('That work request could not be found.')
+            return redirect(url_for('customer_dashboard'))
+
+        status = work_request.get('Status', 'Pending')
+        if status not in ('Pending', 'Accepted'):
+            flash('This request can no longer be changed.')
+            return redirect(url_for('customer_dashboard', selected=request_id))
+
+        work_request['Status'] = status
+        errors = validate_customer_request(updated_data, work_request)
+        if errors:
+            # Show the form again with what they typed and each error by its field.
+            return render_customer_dashboard(
+                requests=load_customer_requests(user_id),
+                selected_id=request_id,
+                edit_request_id=request_id,
+                edit_values=updated_data,
+                edit_errors=errors
+            ), 400
+
+        request_ref.update(updated_data)
+        flash('Your request has been updated.', 'success')
+    except Exception:
+        app.logger.exception('Customer work request update failed.')
+        flash('Unable to update your work request. Please try again.')
+
+    return redirect(url_for('customer_dashboard', selected=request_id))
+
+
+@app.route('/my-requests/<request_id>/withdraw', methods=['POST'])
+def withdraw_customer_work_request(request_id):
+    user_id = session.get('user_id')
+    if session.get('role') != 'customer' or not user_id:
+        flash('Please log in to manage your work requests.')
+        return redirect(url_for('login'))
+
+    try:
+        request_ref = db.collection('WorkRequests').document(request_id)
+        document = request_ref.get()
+        work_request = (document.to_dict() or {}) if document.exists else None
+
+        if work_request is None or str(work_request.get('CustomerID')) != str(user_id):
+            flash('That work request could not be found.')
+            return redirect(url_for('customer_dashboard'))
+
+        # Once we've approved or denied a job, it stays on record.
+        if work_request.get('Status', 'Pending') != 'Pending':
+            flash('Only requests we haven\'t reviewed yet can be withdrawn. Call us about this one.')
+            return redirect(url_for('customer_dashboard', selected=request_id))
+
+        request_ref.delete()
+        flash('Request withdrawn.', 'success')
+    except Exception:
+        app.logger.exception('Customer work request withdraw failed.')
+        flash('Unable to withdraw your request. Please try again.')
+        return redirect(url_for('customer_dashboard', selected=request_id))
+
+    return redirect(url_for('customer_dashboard'))
 
 
 # PROFILE
@@ -1066,17 +1310,18 @@ def request_work():
         try:
             WORK_REQUESTS = db.collection('WorkRequests')
 
-            WORK_REQUESTS.add(work_request_data)
+            _, new_request = WORK_REQUESTS.add(work_request_data)
 
             # Notify administrators about the new request.
             email_sent = send_new_request_email(work_request_data)
 
-            flash('Your work request has been submitted successfully.')
+            flash("Request sent. We'll review it and get back to you with a quote.", 'success')
 
             if not email_sent:
                 flash('Your request was saved, but the admin notification email could not be sent.')
 
-            return redirect(url_for('profile'))
+            # Land on the new request so the customer sees it waiting for review.
+            return redirect(url_for('customer_dashboard', selected=new_request.id))
 
         except Exception:
             app.logger.exception("Work request submission failed.")
@@ -1162,12 +1407,12 @@ def change_password():
 
 
 # LOGOUT
-@app.route('/logout', methods=['POST', 'GET'])
+@app.route('/logout', methods=['POST'])
 def logout():
 
     session.clear()
 
-    flash('You have been logged out.')
+    flash('You have been signed out.', 'success')
 
     return redirect(url_for('home'))
 

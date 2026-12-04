@@ -12,7 +12,7 @@ body {
     line-height: 1.6;
 }
 a {
-    color: #347da3;
+    color: var(--blue);
     text-decoration: none;
 }
 a:hover {
@@ -132,7 +132,7 @@ button:disabled {
     margin-top: 0;
     margin-bottom: 20px;
     padding: 12px 16px;
-    border-left: 4px solid #347da3;
+    border: 1px solid #b9d5e5;
     border-radius: 6px;
     background-color: #e5f1f8;
     overflow-wrap: anywhere;
@@ -150,7 +150,6 @@ button:disabled {
     margin-bottom: 12px;
     padding: 16px;
     border: 1px solid #d7e5ed;
-    border-left: 4px solid #4b87a8;
     border-radius: 8px;
     background-color: #f7fbfd;
     overflow-wrap: anywhere;
@@ -185,7 +184,7 @@ button:disabled {
 }
 .home-header nav a:hover,
 .home-header nav .active {
-    color: #347da3;
+    color: var(--blue);
 }
 .home-header nav .nav-button {
     padding: 10px 17px;
@@ -208,7 +207,7 @@ button:disabled {
     box-shadow: none;
 }
 .eyebrow {
-    color: #4b87a8;
+    color: var(--blue);
     font-size: 11px;
     font-weight: 700;
     letter-spacing: 0.5px;
@@ -222,7 +221,7 @@ button:disabled {
 }
 .hero-content > p {
     max-width: 450px;
-    color: #708493;
+    color: var(--ink-soft);
     font-size: 15px;
 }
 .hero-buttons {
@@ -249,7 +248,7 @@ button:disabled {
 }
 .hero-note {
     margin-top: 18px;
-    color: #8296a4;
+    color: var(--ink-soft);
     font-size: 11px;
 }
 /* HERO IMAGE PLACEHOLDER */
@@ -287,7 +286,7 @@ button:disabled {
     font-size: 25px;
 }
 .section-heading p {
-    color: #8296a4;
+    color: var(--ink-soft);
     font-size: 12px;
 }
 .services-grid {
@@ -314,7 +313,7 @@ button:disabled {
     justify-content: center;
     border-radius: 9px;
     background: #e9f4fa;
-    color: #4b87a8;
+    color: var(--blue);
     font-size: 22px;
 }
 .service-content h3 {
@@ -324,11 +323,11 @@ button:disabled {
 }
 .service-content p {
     margin: 0 0 8px;
-    color: #8296a4;
+    color: var(--ink-soft);
     font-size: 13px;
 }
 .service-content span {
-    color: #4b87a8;
+    color: var(--blue);
     font-size: 11px;
     font-weight: 600;
 }
@@ -352,7 +351,7 @@ button:disabled {
 }
 .account-banner p {
     margin: 0;
-    color: #708493;
+    color: var(--ink-soft);
     font-size: 12px;
 }
 .banner-button {
@@ -380,7 +379,7 @@ button:disabled {
 }
 .home-footer p {
     margin: 5px 0 0;
-    color: #8296a4;
+    color: var(--ink-soft);
     font-size: 10px;
 }
 /* RESPONSIVE DESIGN */
@@ -457,6 +456,7 @@ button:disabled {
     *::after {
         scroll-behavior: auto !important;
         transition: none !important;
+        animation: none !important;
     }
 }
 
@@ -490,7 +490,7 @@ button:disabled {
 
 .request-heading p {
     margin: 0;
-    color: #708493;
+    color: var(--ink-soft);
     font-size: 14px;
 }
 
@@ -524,7 +524,7 @@ button:disabled {
 
 .form-description {
     margin: 0 0 20px;
-    color: #8296a4;
+    color: var(--ink-soft);
     font-size: 11px;
 }
 
@@ -575,7 +575,7 @@ button:disabled {
     border-radius: 5px;
     background-color: white;
     color: #243849;
-    font-family: Arial, Helvetica, sans-serif;
+    font-family: inherit;
     font-size: 12px;
 }
 
@@ -612,7 +612,7 @@ button:disabled {
 .request-submit p {
     max-width: 300px;
     margin: 0;
-    color: #8296a4;
+    color: var(--ink-soft);
     font-size: 11px;
 }
 
@@ -652,7 +652,7 @@ button:disabled {
 
 .request-info-card > p {
     margin: 0;
-    color: #708493;
+    color: var(--ink-soft);
     font-size: 12px;
     line-height: 1.7;
 }
@@ -668,7 +668,7 @@ button:disabled {
 }
 
 .request-info-icon {
-    color: #347da3;
+    color: var(--blue);
     font-size: 20px;
 }
 
@@ -683,7 +683,7 @@ button:disabled {
 
 .signed-in small {
     display: block;
-    color: #8296a4;
+    color: var(--ink-soft);
     font-size: 10px;
 }
 
@@ -705,7 +705,7 @@ button:disabled {
 
 .request-step-icon {
     flex-shrink: 0;
-    color: #347da3;
+    color: var(--blue);
     font-size: 16px;
 }
 
@@ -718,7 +718,7 @@ button:disabled {
 
 .request-step p {
     margin: 3px 0 0;
-    color: #8296a4;
+    color: var(--ink-soft);
     font-size: 11px;
     line-height: 1.6;
 }
@@ -815,7 +815,7 @@ button:disabled {
 }
 
 .admin-header nav a:hover {
-    color: #347da3;
+    color: var(--blue);
 }
 
 .admin-header-right {
@@ -839,14 +839,14 @@ button:disabled {
     padding: 5px 0;
     min-height: auto;
     background: transparent;
-    color: #708493;
+    color: var(--ink-soft);
     border: none;
     font-size: 13px;
     font-weight: 400;
 }
 
 .admin-header-right .signout-button:hover {
-    color: #347da3;
+    color: var(--blue);
     background: transparent;
 }
 
@@ -878,7 +878,7 @@ button:disabled {
 
 .admin-heading p {
     margin: 0;
-    color: #708493;
+    color: var(--ink-soft);
     font-size: 14px;
 }
 
@@ -997,7 +997,7 @@ button:disabled {
 .request-list-card .request-card-meta {
     display: block;
     margin: 4px 0;
-    color: #708493;
+    color: var(--ink-soft);
     font-size: 12px;
     font-weight: 400;
     overflow-wrap: anywhere;
@@ -1063,7 +1063,7 @@ button:disabled {
 
 .details-heading p {
     margin: 0;
-    color: #8296a4;
+    color: var(--ink-soft);
     font-size: 12px;
 }
 
@@ -1074,7 +1074,7 @@ button:disabled {
 
 .details-status small {
     display: block;
-    color: #8296a4;
+    color: var(--ink-soft);
     font-size: 11px;
 }
 
@@ -1100,7 +1100,7 @@ button:disabled {
 .detail-description label {
     display: block;
     margin: 0 0 5px;
-    color: #708493;
+    color: var(--ink-soft);
     font-size: 11px;
     font-weight: 500;
 }
@@ -1116,7 +1116,7 @@ button:disabled {
     border-radius: 4px;
     background: transparent;
     color: #243849;
-    font-family: Arial, Helvetica, sans-serif;
+    font-family: inherit;
     font-size: 13px;
 }
 
@@ -1204,7 +1204,7 @@ button:disabled {
     background: #f7f8f4;
     border: 1px solid #d7e5ed;
     border-radius: 6px;
-    color: #8296a4;
+    color: var(--ink-soft);
     font-size: 12px;
 }
 
@@ -1254,7 +1254,7 @@ button:disabled {
 
 .request-actions > p {
     margin: 0 0 13px;
-    color: #8296a4;
+    color: var(--ink-soft);
     font-size: 12px;
 }
 
@@ -1307,7 +1307,7 @@ button:disabled {
 }
 
 .no-requests p {
-    color: #8296a4;
+    color: var(--ink-soft);
     font-size: 13px;
 }
 
@@ -1332,7 +1332,7 @@ button:disabled {
     background: white;
     border: 1px dashed #c2d6e2;
     border-radius: 10px;
-    color: #8296a4;
+    color: var(--ink-soft);
     font-size: 13px;
     text-align: center;
 }
@@ -1356,12 +1356,12 @@ button:disabled {
 
 .admin-footer p {
     margin: 5px 0 0;
-    color: #8296a4;
+    color: var(--ink-soft);
     font-size: 10px;
 }
 
 .admin-footer > span {
-    color: #8296a4;
+    color: var(--ink-soft);
     font-size: 11px;
 }
 
@@ -1509,12 +1509,12 @@ button:disabled {
 .service-page-heading p {
     max-width: 640px;
     margin: 0 0 8px;
-    color: #708493;
+    color: var(--ink-soft);
     font-size: 14px;
 }
 
 .service-page-tags {
-    color: #4b87a8;
+    color: var(--blue);
     font-size: 12px;
     font-weight: 600;
 }
@@ -1536,7 +1536,7 @@ button:disabled {
 
 .work-gallery-heading p {
     margin: 4px 0 0;
-    color: #708493;
+    color: var(--ink-soft);
     font-size: 13px;
 }
 
@@ -1577,7 +1577,7 @@ button:disabled {
     background: white;
     border: 1px dashed #c2d6e2;
     border-radius: 10px;
-    color: #8296a4;
+    color: var(--ink-soft);
     text-align: center;
 }
 
@@ -1630,7 +1630,7 @@ button:disabled {
 
 .admin-photos-heading p {
     margin: 4px 0 0;
-    color: #708493;
+    color: var(--ink-soft);
     font-size: 13px;
 }
 
@@ -1683,7 +1683,7 @@ button:disabled {
 }
 
 .admin-photo-group h3 small {
-    color: #8296a4;
+    color: var(--ink-soft);
     font-weight: 400;
 }
 
@@ -1730,7 +1730,7 @@ button:disabled {
 
 .admin-photo-empty {
     margin: 0;
-    color: #8296a4;
+    color: var(--ink-soft);
     font-size: 13px;
 }
 
@@ -1792,7 +1792,7 @@ button:disabled {
 }
 
 .expense-total small {
-    color: #8296a4;
+    color: var(--ink-soft);
     font-size: 12px;
 }
 
@@ -1816,7 +1816,7 @@ button:disabled {
 }
 
 .expense-table th {
-    color: #708493;
+    color: var(--ink-soft);
     font-size: 12px;
     font-weight: 400;
 }
@@ -1873,4 +1873,1729 @@ button:disabled {
     .expense-table td {
         padding: 8px 4px;
     }
+}
+
+
+/* ==============================================================
+   DESIGN REFRESH + MOTION
+   Keep this block at the end of the file so it wins over the
+   older rules above. Everything that moves uses the tokens below
+   and is switched off by the prefers-reduced-motion block.
+   ============================================================== */
+
+:root {
+    /* Colour: one blue for the whole site (admin used three) */
+    --ink: #1f3140;
+    --ink-soft: #586c7a;
+    --ink-faint: #5f7381; /* 4.9:1 on white; the old #7b8e9b was 3.4:1 */
+    --line: #d5e0e7;
+    --line-soft: #e8eef2;
+    --paper: #f6f8f9;
+    --blue: #2f7199;
+    --blue-dark: #235a7a;
+    --blue-wash: #e6f1f7;
+    --green: #2a7a4b;
+    --red: #b0453b;
+
+    /* One corner radius for panels, fields and buttons */
+    --radius: 8px;
+
+    /* Motion */
+    --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+    --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+    --ease-move: cubic-bezier(0.65, 0, 0.35, 1);
+    --ease-pop: cubic-bezier(0.34, 1.56, 0.64, 1);
+    --dur-fast: 120ms;
+    --dur-ui: 220ms;
+    --dur-big: 380ms;
+}
+
+/* ---------- Type ----------
+   Archivo: a sturdy grotesque with plain, workmanlike letters that
+   suit a trades business better than Arial. Two weights only. */
+body,
+button,
+input,
+select,
+textarea {
+    font-family: "Archivo", "Helvetica Neue", Arial, sans-serif;
+}
+
+body,
+.request-page,
+.admin-page {
+    background: var(--paper);
+    color: var(--ink);
+}
+
+h1, h2, h3,
+.request-heading h1,
+.service-page-heading h1,
+.admin-heading h1,
+.work-gallery-heading h2,
+.admin-photos-heading h2,
+.service-request-heading h2,
+.admin-request-list h2,
+.request-form-card h2 {
+    color: var(--ink);
+    font-weight: 600;
+    letter-spacing: -0.01em;
+}
+
+html {
+    scroll-behavior: smooth;
+}
+
+/* ---------- Solid panels, one radius, no decorative shadows ---------- */
+section,
+.service-card,
+.request-form-card,
+.request-info-card,
+.request-list-card,
+.admin-details,
+.admin-photos,
+.no-requests,
+.work-photo,
+.work-photo-empty,
+.service-request-cta {
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: none;
+}
+
+.services-section,
+.home-hero {
+    background: transparent;
+    border: none;
+}
+
+.home-header,
+.admin-header {
+    background: #fff;
+    border-bottom: 1px solid var(--line);
+}
+
+.home-header {
+    view-transition-name: site-header;
+}
+
+.home-footer,
+.admin-footer {
+    background: transparent;
+    border-top: 1px solid var(--line);
+}
+
+input,
+select,
+textarea,
+.photo-upload-form select,
+.photo-upload-form input {
+    border-radius: var(--radius);
+}
+
+/* Buttons */
+button,
+.primary-button,
+.home-header nav .nav-button {
+    position: relative;
+    border-radius: var(--radius);
+    background-color: var(--blue);
+    transition:
+        background-color var(--dur-fast) ease,
+        transform var(--dur-fast) var(--ease-out);
+}
+
+button:hover,
+.primary-button:hover,
+.home-header nav .nav-button:hover {
+    background-color: var(--blue-dark);
+}
+
+/* Press: a quick push into the page */
+button:active:not(:disabled),
+.primary-button:active,
+.secondary-button:active,
+.banner-button:active,
+.nav-button:active {
+    transform: scale(0.97);
+}
+
+.secondary-button,
+.banner-button {
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: #fff;
+    color: var(--ink);
+    transition: border-color var(--dur-fast) ease, transform var(--dur-fast) var(--ease-out);
+}
+
+.secondary-button:hover,
+.banner-button:hover {
+    border-color: var(--blue);
+    color: var(--ink);
+}
+
+/* The arrow in "→" buttons nudges forward on hover */
+.primary-button span,
+.nav-button span,
+.banner-button span,
+.service-cta-arrow {
+    display: inline-block;
+    margin-left: 6px;
+    transition: transform var(--dur-ui) var(--ease-out);
+}
+
+.primary-button:hover span,
+.nav-button:hover span,
+.banner-button:hover span {
+    transform: translateX(3px);
+}
+
+/* Busy state: the label fades and a spinner takes its place.
+   Added by site.js when a form is submitted. */
+button.is-busy,
+button.is-busy:disabled {
+    color: transparent;
+    background-color: var(--blue);
+    cursor: progress;
+}
+
+button.is-busy::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    width: 18px;
+    height: 18px;
+    margin: auto;
+    border: 2px solid rgb(255 255 255 / 40%);
+    border-top-color: #fff;
+    border-radius: 50%;
+    animation: spin 700ms linear infinite;
+}
+
+.photo-delete-button.is-busy::after,
+.signout-button.is-busy::after,
+#logout-button.is-busy::after {
+    border-color: rgb(47 113 153 / 25%);
+    border-top-color: var(--blue);
+}
+
+@keyframes spin {
+    to { transform: rotate(360deg); }
+}
+
+/* ---------- Page entrance ---------- */
+
+/* Hero: rises in once on load */
+.hero-content > *,
+.hero-image-placeholder {
+    animation: rise var(--dur-big) var(--ease-out) backwards;
+}
+
+.hero-content > :nth-child(2) { animation-delay: 50ms; }
+.hero-content > :nth-child(3) { animation-delay: 100ms; }
+.hero-content > :nth-child(4) { animation-delay: 150ms; }
+.hero-image-placeholder { animation-name: settle; animation-delay: 120ms; }
+
+/* Lists that stagger in when scrolled into view. site.js sets --i
+   on each child (capped at 6) and adds .is-in. "backwards" fill
+   means the animation lets go when it ends, so hover still works. */
+.js [data-reveal]:not(.is-in) > * {
+    opacity: 0;
+}
+
+[data-reveal].is-in > * {
+    animation: rise var(--dur-big) var(--ease-out) backwards;
+    animation-delay: calc(var(--i, 0) * 50ms);
+}
+
+@keyframes rise {
+    from {
+        opacity: 0;
+        transform: translateY(14px);
+    }
+}
+
+@keyframes settle {
+    from {
+        opacity: 0;
+        transform: scale(0.96);
+    }
+}
+
+/* Flash messages fade down into place */
+#message,
+.admin-error,
+.form-error {
+    animation: drop-in var(--dur-ui) var(--ease-out) backwards;
+}
+
+@keyframes drop-in {
+    from {
+        opacity: 0;
+        transform: translateY(-6px);
+    }
+}
+
+/* ---------- Home ---------- */
+
+.hero-content > p {
+    max-width: 46ch;
+    color: var(--ink-soft);
+    font-size: 17px;
+}
+
+.hero-content h1 {
+    color: var(--ink);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+}
+
+.services-section {
+    padding-top: 24px;
+    padding-bottom: 72px;
+}
+
+.section-heading {
+    align-items: baseline;
+    margin-bottom: 22px;
+}
+
+.section-heading h2 {
+    color: var(--ink);
+    font-size: 28px;
+}
+
+.section-heading p {
+    color: var(--ink-soft);
+    font-size: 14px;
+}
+
+/* Powerwashing is the business's name, so it gets the wide card */
+.services-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.service-card--lead {
+    grid-column: 1 / -1;
+    padding: 30px;
+}
+
+.service-card--lead h3 {
+    font-size: 24px;
+}
+
+.service-card--lead .service-content p {
+    max-width: 60ch;
+    font-size: 15px;
+    color: var(--ink-soft);
+}
+
+.service-card--lead .service-icon {
+    width: 56px;
+    height: 56px;
+}
+
+.service-icon {
+    border-radius: var(--radius);
+    background: var(--blue-wash);
+    color: var(--blue);
+}
+
+.service-icon .icon {
+    width: 55%;
+    height: 55%;
+}
+
+.service-content h3 {
+    color: var(--ink);
+}
+
+.service-content p {
+    color: var(--ink-soft);
+}
+
+.service-content span {
+    color: var(--blue);
+}
+
+.service-cta {
+    display: block;
+    width: fit-content;
+    margin-top: 12px;
+    color: var(--blue);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+/* Hover changes one thing: the card lifts. Press pushes it back. */
+.service-card-link {
+    color: inherit;
+    transition: transform var(--dur-ui) var(--ease-out);
+}
+
+.service-card-link:hover {
+    color: inherit;
+    border-color: var(--line);
+    box-shadow: none;
+    transform: translateY(-3px);
+}
+
+.service-card-link:hover .service-cta-arrow {
+    transform: translateX(3px);
+}
+
+.service-card-link:active {
+    transform: translateY(0) scale(0.985);
+    transition-duration: var(--dur-fast);
+}
+
+.account-banner {
+    background: var(--blue-wash);
+    border: none;
+    border-radius: 0;
+}
+
+.account-banner h2 {
+    color: var(--ink);
+}
+
+.account-banner p {
+    color: var(--ink-soft);
+    font-size: 14px;
+}
+
+.home-footer strong {
+    color: var(--ink);
+}
+
+@media (max-width: 750px) {
+    .services-grid {
+        grid-template-columns: 1fr;
+    }
+
+    /* The old mobile body padding boxed in the full-width header */
+    body:has(> .home-header),
+    body:has(> .admin-header) {
+        padding: 0;
+    }
+
+    .auth-page main {
+        padding: 32px 16px 48px;
+    }
+}
+
+/* ---------- Service page: shared-element icon ----------
+   The icon on a home card and the icon in the service page heading
+   share a view-transition-name, so the icon travels between pages
+   in browsers that support cross-document view transitions. */
+@view-transition {
+    navigation: auto;
+}
+
+::view-transition-group(*) {
+    animation-duration: var(--dur-big);
+    animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+::view-transition-old(root) {
+    animation: 160ms var(--ease-in) both fade-out;
+}
+
+::view-transition-new(root) {
+    animation: var(--dur-ui) var(--ease-out) 60ms both fade-in;
+}
+
+@keyframes fade-out { to { opacity: 0; } }
+@keyframes fade-in { from { opacity: 0; } }
+
+.service-page-heading .service-icon {
+    width: 56px;
+    height: 56px;
+}
+
+.service-page-heading p {
+    max-width: 62ch;
+    color: var(--ink-soft);
+    font-size: 15px;
+}
+
+.service-back-link {
+    transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.service-back-link:hover {
+    transform: translateX(-3px);
+}
+
+/* ---------- Work photo row ----------
+   Every photo is on screen at once. The current one is widest and tallest;
+   photos further from it get narrower and shorter (set by data-dist). */
+.carousel {
+    max-width: 1040px;
+    outline: none;
+    --row-height: clamp(240px, 40vw, 460px);
+    --main-share: 54%;
+}
+
+.carousel-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: var(--row-height);
+    touch-action: pan-y;
+    user-select: none;
+}
+
+.carousel:focus-visible .carousel-row {
+    outline: 3px solid var(--blue);
+    outline-offset: 6px;
+    border-radius: var(--radius);
+}
+
+.carousel-slide {
+    flex: 1 1 0;
+    min-width: 14px;
+    height: 56%;
+    margin: 0;
+    overflow: hidden;
+    border-radius: var(--radius);
+    background: #1c2a35;
+    cursor: pointer;
+    opacity: 0.72;
+    transition:
+        flex-grow 460ms var(--ease-move),
+        flex-basis 460ms var(--ease-move),
+        height 460ms var(--ease-move),
+        opacity var(--dur-ui) ease;
+}
+
+.carousel-slide:hover {
+    opacity: 1;
+}
+
+.carousel-slide[data-dist="2"] { flex-grow: 1.3; height: 66%; }
+.carousel-slide[data-dist="1"] { flex-grow: 1.7; height: 80%; opacity: 0.85; }
+
+.carousel-slide.is-current {
+    flex: 0 0 var(--main-share);
+    height: 100%;
+    opacity: 1;
+    cursor: default;
+}
+
+/* A single photo takes the whole row. */
+.carousel-slide:only-child {
+    flex-basis: 100%;
+}
+
+.carousel-slide img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    pointer-events: none;
+}
+
+.carousel-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-top: 14px;
+}
+
+.carousel-caption {
+    min-height: 1.6em;
+    margin: 0 2px;
+    color: var(--ink-soft);
+    font-size: 14px;
+}
+
+.carousel-controls {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 6px;
+}
+
+.carousel-arrow {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    background: #fff;
+    color: var(--ink);
+    font-size: 22px;
+    line-height: 1;
+    transition: opacity var(--dur-ui) ease, border-color var(--dur-fast) ease, transform var(--dur-fast) var(--ease-out);
+}
+
+.carousel-arrow:hover {
+    background: #fff;
+    border-color: var(--ink-faint);
+    color: var(--ink);
+}
+
+.carousel-arrow:active {
+    transform: scale(0.94);
+}
+
+.carousel-arrow:disabled {
+    background: #fff;
+    color: var(--ink);
+    opacity: 0.35;
+    pointer-events: none;
+}
+
+.carousel-counter {
+    min-width: 52px;
+    color: var(--ink-soft);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+}
+
+@media (max-width: 650px) {
+    .carousel {
+        --row-height: clamp(220px, 62vw, 320px);
+        --main-share: 64%;
+    }
+
+    .carousel-row { gap: 6px; }
+    .carousel-slide { min-width: 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .carousel-slide { transition: opacity var(--dur-ui) ease; }
+}
+
+/* ---------- Login / register / profile ---------- */
+.auth-page {
+    padding: 0;
+}
+
+.auth-page main {
+    padding: 48px 16px 64px;
+}
+
+.auth-page main > h1,
+.auth-page main > p,
+.auth-page main > section,
+.auth-page main > a,
+.auth-page main > .form-error {
+    max-width: 520px;
+    margin-left: auto;
+    margin-right: auto;
+}
+
+.auth-page main > p {
+    color: var(--ink-soft);
+}
+
+.auth-page section {
+    padding: 28px;
+}
+
+.auth-page button[type="submit"] {
+    width: 100%;
+}
+
+.auth-page #logout-button {
+    width: auto;
+}
+
+/* Wrong password: the card shakes three times */
+.shake {
+    animation: shake 320ms var(--ease-move);
+}
+
+@keyframes shake {
+    20% { transform: translateX(-8px); }
+    40% { transform: translateX(7px); }
+    60% { transform: translateX(-5px); }
+    80% { transform: translateX(3px); }
+}
+
+.form-error {
+    padding: 12px 16px;
+    margin-bottom: 18px;
+    border: 1px solid #efc3bd;
+    border-radius: var(--radius);
+    background: #fbecea;
+    color: #8c322a;
+}
+
+/* Password rules: shown up front, ticked off as they are met */
+.rule-list {
+    margin: 10px 0 0;
+    padding: 0;
+    list-style: none;
+    color: var(--ink-faint);
+    font-size: 13px;
+}
+
+.rule-list li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 24px;
+    transition: color var(--dur-fast) ease;
+}
+
+.rule-list li::before {
+    content: "";
+    flex: 0 0 14px;
+    height: 14px;
+    border: 1.5px solid var(--line);
+    border-radius: 50%;
+    background: #fff center / 10px no-repeat;
+}
+
+.rule-list li.met {
+    color: var(--green);
+}
+
+.rule-list li.met::before {
+    border-color: var(--green);
+    background-color: var(--green);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2l2 2L8 3' fill='none' stroke='white' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    animation: tick-pop 260ms var(--ease-pop);
+}
+
+.rule-list li.unmet {
+    color: var(--red);
+}
+
+@keyframes tick-pop {
+    0% { transform: scale(0.6); }
+    60% { transform: scale(1.15); }
+    100% { transform: scale(1); }
+}
+
+/* Fields being edited get a soft tint so it's clear what changed mode */
+input,
+select,
+textarea {
+    transition: background-color var(--dur-ui) ease, border-color var(--dur-fast) ease;
+}
+
+/* ---------- Admin ---------- */
+.admin-eyebrow,
+.admin-account {
+    color: var(--blue);
+}
+
+/* Status tabs: a segmented control with one sliding highlight */
+.admin-tabs {
+    position: relative;
+    display: inline-flex;
+    gap: 2px;
+    padding: 4px;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+}
+
+.admin-tabs .status-tab,
+.admin-tabs .status-tab:not(.active) {
+    position: relative;
+    z-index: 1;
+    background: transparent;
+    border: none;
+    color: var(--ink-soft);
+    transition: color var(--dur-ui) ease;
+}
+
+.admin-tabs .status-tab:hover {
+    background: transparent;
+    color: var(--ink);
+}
+
+.admin-tabs .status-tab.active {
+    background: transparent;
+    color: #fff;
+}
+
+.tab-indicator {
+    position: absolute;
+    top: 0;
+    left: 0;
+    border-radius: calc(var(--radius) - 2px);
+    background: var(--blue);
+    transition:
+        transform var(--dur-ui) var(--ease-move),
+        width var(--dur-ui) var(--ease-move),
+        height var(--dur-ui) var(--ease-move);
+}
+
+/* Without JS, the active tab still shows */
+html:not(.js) .admin-tabs .status-tab.active {
+    background: var(--blue);
+}
+
+.request-list-card {
+    transition: border-color var(--dur-fast) ease, background-color var(--dur-fast) ease;
+}
+
+.request-list-card:hover {
+    background: #f4f8fa;
+    border-color: #a9c3d3;
+}
+
+.request-list-card.selected {
+    background: var(--blue-wash);
+    border-color: var(--blue);
+    box-shadow: none;
+}
+
+.request-arrow {
+    color: var(--blue);
+    transition: transform var(--dur-ui) var(--ease-out);
+}
+
+.request-list-card.selected .request-arrow {
+    transform: translateX(3px);
+}
+
+/* Cards coming back in after a filter, and the detail panel swap.
+   Used many times a day, so both are short. */
+.request-list-card.is-entering {
+    animation: rise 200ms var(--ease-out) backwards;
+    animation-delay: calc(var(--i, 0) * 30ms);
+}
+
+.request-detail-panel.is-entering {
+    animation: slide-in 220ms var(--ease-out);
+}
+
+@keyframes slide-in {
+    from {
+        opacity: 0;
+        transform: translateX(8px);
+    }
+}
+
+.request-edit-form.is-editing input:not([type="hidden"]),
+.request-edit-form.is-editing select,
+.request-edit-form.is-editing textarea {
+    background-color: #fffbea;
+    border-color: #d9c27a;
+}
+
+.accept-button {
+    background-color: var(--green);
+}
+
+.accept-button:hover {
+    background-color: #1f5f3a;
+}
+
+.deny-button {
+    background-color: #fff;
+    border-color: #e0b7b2;
+    color: var(--red);
+}
+
+.deny-button:hover {
+    background-color: #fbecea;
+    color: var(--red);
+}
+
+.deny-button.is-busy::after {
+    border-color: rgb(176 69 59 / 25%);
+    border-top-color: var(--red);
+}
+
+/* Something removed with Undo available: it folds away */
+.is-removing {
+    animation: fold-out 180ms var(--ease-in) forwards;
+    pointer-events: none;
+}
+
+.is-restored {
+    animation: rise var(--dur-ui) var(--ease-out);
+}
+
+@keyframes fold-out {
+    to {
+        opacity: 0;
+        transform: scale(0.96);
+    }
+}
+
+/* Expense totals: changed digits roll, the card pops once */
+.expense-total {
+    background: var(--paper);
+    border: 1px solid var(--line-soft);
+    border-radius: var(--radius);
+}
+
+.expense-total strong {
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+}
+
+.expense-total.is-changed {
+    animation: pop 220ms var(--ease-pop) 360ms;
+}
+
+@keyframes pop {
+    50% { transform: scale(1.04); }
+}
+
+/* Every character sits in the same 1.2em box so rolling digits line up */
+[data-odometer] > span {
+    display: inline-block;
+    height: 1.2em;
+    line-height: 1.2em;
+    vertical-align: top;
+}
+
+.odo-col {
+    overflow: hidden;
+}
+
+.odo-strip {
+    display: flex;
+    flex-direction: column;
+}
+
+/* ---------- Toasts (Undo) ---------- */
+.toast-region {
+    position: fixed;
+    left: 50%;
+    bottom: 24px;
+    z-index: 50;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: min(356px, calc(100vw - 32px));
+    transform: translateX(-50%);
+    pointer-events: none;
+}
+
+.toast {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px 12px 16px;
+    background: var(--ink);
+    color: #fff;
+    border-radius: var(--radius);
+    box-shadow: 0 10px 30px rgb(20 35 50 / 25%);
+    font-size: 14px;
+    pointer-events: auto;
+    animation: toast-in var(--dur-ui) var(--ease-out);
+}
+
+.toast.is-leaving {
+    animation: toast-out 120ms var(--ease-in) forwards;
+}
+
+.toast p {
+    flex: 1;
+    margin: 0;
+}
+
+.toast button {
+    min-height: 32px;
+    margin: 0;
+    padding: 4px 12px;
+    background: transparent;
+    border: 1px solid rgb(255 255 255 / 35%);
+    color: #fff;
+    font-size: 13px;
+}
+
+.toast button:hover {
+    background: rgb(255 255 255 / 12%);
+    color: #fff;
+}
+
+@keyframes toast-in {
+    from {
+        opacity: 0;
+        transform: translateY(12px);
+    }
+}
+
+@keyframes toast-out {
+    to {
+        opacity: 0;
+        transform: translateY(8px);
+    }
+}
+
+/* Reduced motion: view transitions become an instant swap too */
+@media (prefers-reduced-motion: reduce) {
+    html {
+        scroll-behavior: auto;
+    }
+
+    ::view-transition-group(*),
+    ::view-transition-old(*),
+    ::view-transition-new(*) {
+        animation: none !important;
+    }
+
+    .js [data-reveal]:not(.is-in) > * {
+        opacity: 1;
+    }
+}
+
+/* ---------- Notices and field errors (customer requests) ---------- */
+.notice {
+    margin: 0 0 18px;
+    padding: 12px 16px;
+    border: 1px solid;
+    border-radius: var(--radius);
+    font-size: 14px;
+    animation: drop-in var(--dur-ui) var(--ease-out) backwards;
+}
+
+.notice-success {
+    background: #eaf5ee;
+    border-color: #b9dcc6;
+    color: #1f5f3a;
+}
+
+.notice-error {
+    background: #fbecea;
+    border-color: #e6bdb7;
+    color: #8c322a;
+}
+
+.field-error {
+    margin: 6px 0 0;
+    color: #8c322a;
+    font-size: 13px;
+}
+
+.field-note {
+    margin: 12px 0 0;
+    color: var(--ink-soft);
+    font-size: 13px;
+}
+
+.request-edit-form [aria-invalid="true"],
+.request-edit-form.is-editing [aria-invalid="true"] {
+    border-color: var(--red);
+    background-color: #fff;
+}
+
+/* ==============================================================
+   CUSTOMER "MY REQUESTS": each request reads as one job to track.
+   Scoped to .job-panel / .job-details so the admin dashboard,
+   which shares the layout classes, is unchanged.
+   ============================================================== */
+
+/* An old rule set Arial on every dashboard field */
+.admin-details input,
+.admin-details textarea,
+.admin-details select {
+    font-family: inherit;
+}
+
+/* The global `section { max-width: 700px }` left the panel short of its column */
+.admin-details.job-details {
+    max-width: none;
+    margin: 0;
+    padding: 28px 32px 12px;
+}
+
+.admin-page .admin-heading p,
+.request-list-card .request-card-meta {
+    color: var(--ink-soft);
+}
+
+.request-list-card .request-card-meta {
+    font-size: 13px;
+}
+
+/* Header: the job itself, with its status */
+.job-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.job-head h2 {
+    margin: 0;
+    font-size: 26px;
+    line-height: 1.2;
+}
+
+.job-head h2:focus {
+    outline: none;
+}
+
+.job-where {
+    margin: 6px 0 0;
+    color: var(--ink-soft);
+    font-size: 15px;
+}
+
+.job-head .status-badge {
+    flex-shrink: 0;
+    margin-top: 4px;
+}
+
+/* Progress: one segment per step, filled up to where the job is */
+.job-steps {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 16px;
+    margin: 28px 0 24px;
+    padding: 0;
+    list-style: none;
+}
+
+.job-steps li {
+    padding-top: 12px;
+    border-top: 3px solid var(--line);
+    color: var(--ink-soft);
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+.job-steps strong {
+    display: block;
+    margin-bottom: 2px;
+    color: var(--ink-soft);
+    font-size: 14px;
+    font-weight: 400;
+}
+
+.job-steps .is-done {
+    border-top-color: var(--blue);
+}
+
+.job-steps .is-current {
+    border-top-color: var(--blue);
+    border-top-style: dashed;
+}
+
+.job-steps .is-done strong,
+.job-steps .is-current strong {
+    color: var(--ink);
+    font-weight: 600;
+}
+
+.job-steps .is-stopped {
+    border-top-color: var(--red);
+}
+
+.job-steps .is-stopped strong {
+    color: var(--red);
+    font-weight: 600;
+}
+
+/* Actions sit right under the progress, before any details */
+.job-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    padding-bottom: 24px;
+    border-bottom: 1px solid var(--line-soft);
+}
+
+.job-actions button,
+.job-actions .primary-button {
+    width: auto;
+    margin: 0;
+}
+
+.job-group legend + * {
+    clear: both;
+}
+
+.job-save button {
+    width: auto;
+}
+
+.job-panel .edit-request-button,
+.job-panel .save-request-button {
+    min-height: 44px;
+    padding: 10px 18px;
+    background: var(--blue);
+    border: 1px solid transparent;
+    color: #fff;
+    font-size: 15px;
+}
+
+.job-panel .edit-request-button:hover,
+.job-panel .save-request-button:hover {
+    background: var(--blue-dark);
+    color: #fff;
+}
+
+.job-call,
+.job-panel .cancel-edit-button,
+.show-all-button,
+.confirm-dialog .dialog-cancel {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    margin: 0;
+    padding: 10px 18px;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    color: var(--ink);
+    font-size: 15px;
+    font-weight: 600;
+    transition: border-color var(--dur-fast) ease, transform var(--dur-fast) var(--ease-out);
+}
+
+.job-call:hover,
+.job-panel .cancel-edit-button:hover,
+.show-all-button:hover,
+.confirm-dialog .dialog-cancel:hover {
+    background: #fff;
+    border-color: var(--blue);
+    color: var(--ink);
+}
+
+.job-panel .notice {
+    margin: 20px 0 0;
+}
+
+/* Groups of details */
+.job-group {
+    min-width: 0;
+    margin: 0;
+    padding: 0 0 22px;
+    border: 0;
+    border-bottom: 1px solid var(--line-soft);
+}
+
+/* Floated so the legend sits in normal flow instead of in the fieldset's border */
+.job-group legend {
+    float: left;
+    width: 100%;
+    padding: 22px 0 0;
+    margin-bottom: 14px;
+    color: var(--ink);
+    font-size: 16px;
+    font-weight: 600;
+}
+
+.job-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px 28px;
+}
+
+.job-grid--address {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.job-span {
+    grid-column: 1 / -1;
+}
+
+.job-panel .detail-field label {
+    margin: 0 0 2px;
+    color: var(--ink-soft);
+    font-size: 13px;
+    font-weight: 400;
+}
+
+.job-panel .detail-description {
+    margin-top: 16px;
+    padding: 0;
+    border: 0;
+}
+
+/* Values: plain text when viewing, a field when editing. The box is the
+   same size in both modes and pulled out by its padding, so the text
+   never moves when the mode changes. */
+.job-panel input,
+.job-panel textarea,
+.job-panel select,
+.job-panel .view-value,
+.admin-details .job-panel input:not(:read-only),
+.admin-details .job-panel textarea:not(:read-only),
+.admin-details .job-panel select:not(:disabled) {
+    display: block;
+    width: calc(100% + 24px);
+    margin: 0 -12px;
+    padding: 8px 12px;
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--ink);
+    font-size: 15px;
+    line-height: 1.45;
+}
+
+/* One height for every single-line value, so the date picker and the
+   select don't nudge the rows below when editing starts. */
+.job-panel input,
+.job-panel select,
+.job-panel .view-value {
+    box-sizing: border-box;
+    height: 40px;
+}
+
+.job-panel textarea {
+    min-height: 0;
+    resize: none;
+    field-sizing: content;
+}
+
+.job-panel input::placeholder {
+    color: var(--ink-soft);
+}
+
+.job-form:not(.is-editing) .edit-only,
+.job-form.is-editing .view-value {
+    display: none;
+}
+
+.job-form.is-editing input:not([data-locked]),
+.job-form.is-editing textarea,
+.job-form.is-editing select {
+    background-color: #fffbea;
+    border-color: #d9c27a;
+}
+
+.job-form.is-editing textarea {
+    resize: vertical;
+}
+
+.job-form.is-editing [data-locked] {
+    background: transparent;
+    border-color: transparent;
+}
+
+.job-panel input:focus-visible,
+.job-panel textarea:focus-visible,
+.job-panel select:focus-visible {
+    border-color: var(--blue);
+    outline: 3px solid #c5e0ef;
+    outline-offset: 0;
+}
+
+.job-panel .field-error,
+.job-panel .field-note {
+    margin-top: 6px;
+}
+
+/* Contact details fold away until they're needed */
+.job-contact {
+    padding: 14px 0;
+    border-bottom: 1px solid var(--line-soft);
+}
+
+.job-contact summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 12px;
+    min-height: 44px;
+    color: var(--ink);
+    font-size: 16px;
+    font-weight: 600;
+    list-style: none;
+    cursor: pointer;
+}
+
+.job-contact summary::-webkit-details-marker {
+    display: none;
+}
+
+.job-contact summary::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    margin: 0 2px 0 4px;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: rotate(-45deg);
+    transition: transform var(--dur-ui) var(--ease-out);
+}
+
+.job-contact[open] summary::before {
+    transform: rotate(45deg);
+}
+
+.job-contact-summary {
+    color: var(--ink-soft);
+    font-size: 14px;
+    font-weight: 400;
+}
+
+.job-contact[open] .job-contact-summary {
+    display: none;
+}
+
+.job-contact .job-group {
+    padding-bottom: 8px;
+    border-bottom: 0;
+}
+
+/* Save and Cancel stay in reach while editing a long form */
+.job-form:not(.is-editing) .job-save {
+    display: none;
+}
+
+.job-form.is-editing .job-save {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    display: flex;
+    gap: 12px;
+    padding: 16px 0;
+    background: #fff;
+    border-top: 1px solid var(--line-soft);
+}
+
+/* A filter with nothing in it */
+.customer-filter-empty {
+    padding: 20px;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    color: var(--ink-soft);
+    font-size: 14px;
+    text-align: left;
+}
+
+.customer-filter-empty p {
+    margin: 0 0 12px;
+}
+
+.admin-footer a {
+    color: var(--ink-soft);
+}
+
+@media (max-width: 600px) {
+    .admin-details.job-details {
+        padding: 22px 18px 8px;
+    }
+
+    .job-head {
+        flex-direction: column;
+        gap: 8px;
+    }
+
+    .job-grid,
+    .job-grid--address {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .job-actions > * {
+        flex: 1 1 auto;
+        justify-content: center;
+    }
+}
+
+/* Sign out sits in the nav as a POST form but reads like the links beside it. */
+.nav-signout-form {
+    display: contents;
+}
+
+.home-header nav .nav-signout {
+    width: auto;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: #526a78;
+    font: inherit;
+    cursor: pointer;
+}
+
+.home-header nav .nav-signout:hover {
+    background: none;
+    color: var(--blue);
+}
+
+.home-notice {
+    max-width: 1120px;
+    margin: 20px auto 0;
+}
+
+@media (max-width: 1180px) {
+    .home-notice {
+        margin-inline: 5%;
+    }
+}
+
+/* ---------- My requests on phones ---------- */
+.job-back {
+    display: none;
+}
+
+@media (max-width: 650px) {
+    /* Status tabs: one row that scrolls sideways if it has to. */
+    .admin-tabs {
+        display: flex;
+        max-width: 100%;
+        overflow-x: auto;
+        scrollbar-width: none;
+    }
+
+    .admin-tabs .status-tab {
+        flex: 1 0 auto;
+        width: auto;
+        min-height: 44px;
+        padding-inline: 14px;
+        white-space: nowrap;
+    }
+
+    /* List first; tapping a request swaps the list for its details. */
+    html.js .admin-layout:not(.is-showing-details) .job-details,
+    html.js .admin-layout.is-showing-details .admin-request-list {
+        display: none;
+    }
+
+    html.js .admin-layout {
+        scroll-margin-top: 12px;
+    }
+
+    html.js .job-back {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        width: auto;
+        min-height: 44px;
+        margin: -8px 0 12px -10px;
+        padding: 0 10px;
+        border: 0;
+        background: none;
+        color: var(--blue);
+        font: inherit;
+        font-weight: 600;
+    }
+
+    html.js .job-back::before {
+        content: "";
+        width: 8px;
+        height: 8px;
+        border-left: 2px solid currentColor;
+        border-bottom: 2px solid currentColor;
+        transform: rotate(45deg);
+    }
+
+    html.js .job-back:hover {
+        background: none;
+        color: var(--ink);
+    }
+
+    html.js .admin-layout.is-showing-details .job-panel {
+        animation: drop-in var(--dur-ui) var(--ease-out) backwards;
+    }
+
+    .request-list-card {
+        min-height: 0;
+    }
+}
+
+/* Request counts inside the status tabs */
+.tab-count {
+    display: inline-block;
+    min-width: 1.6em;
+    margin-left: 4px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: #eef3f6;
+    color: var(--ink-soft);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    transition: background-color var(--dur-ui) ease, color var(--dur-ui) ease;
+}
+
+.admin-tabs .status-tab.active .tab-count {
+    background: rgba(0, 20, 35, 0.28);
+    color: #fff;
+}
+
+/* A card whose request has edits that haven't been saved */
+.card-unsaved {
+    display: block;
+    margin-top: 8px;
+    color: #8a6a12;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.card-unsaved[hidden] {
+    display: none;
+}
+
+/* Withdraw: quiet, at the end of the panel, away from Save */
+.job-withdraw {
+    margin-top: 24px;
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
+}
+
+.job-panel .withdraw-button {
+    width: auto;
+    min-height: 44px;
+    margin: 0 0 0 -10px;
+    padding: 0 10px;
+    border: 0;
+    background: none;
+    color: var(--red);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.job-panel .withdraw-button:hover {
+    background: none;
+    color: #8e3129;
+    text-decoration: underline;
+}
+
+/* Confirm dialog: opens from the middle, closes faster than it opens */
+.confirm-dialog {
+    width: min(420px, calc(100% - 32px));
+    padding: 24px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    color: var(--ink);
+    box-shadow: 0 24px 48px rgba(20, 40, 55, 0.22);
+}
+
+.confirm-dialog::backdrop {
+    background: rgba(10, 25, 35, 0.32);
+}
+
+.confirm-dialog[open] {
+    animation: dialog-in var(--dur-ui) var(--ease-out);
+}
+
+.confirm-dialog[open]::backdrop {
+    animation: fade-in var(--dur-ui) ease;
+}
+
+@keyframes dialog-in {
+    from { opacity: 0; transform: translateY(8px) scale(0.98); }
+}
+
+@keyframes fade-in {
+    from { opacity: 0; }
+}
+
+.confirm-dialog h2 {
+    margin: 0 0 8px;
+    font-size: 20px;
+}
+
+.confirm-dialog p {
+    margin: 0 0 20px;
+    color: var(--ink-soft);
+    font-size: 15px;
+    line-height: 1.5;
+}
+
+.dialog-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.dialog-actions button {
+    width: auto;
+}
+
+.confirm-dialog .danger-button {
+    min-height: 44px;
+    margin: 0;
+    padding: 10px 18px;
+    border: 0;
+    border-radius: var(--radius);
+    background: var(--red);
+    color: #fff;
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.confirm-dialog .danger-button:hover {
+    background: #8e3129;
+}
+
+/* The old mobile rule makes every button full width; tabs stay in a row at every size. */
+.admin-tabs .status-tab {
+    width: auto;
+}
+
+@media (max-width: 650px) {
+    .admin-tabs {
+        flex-wrap: nowrap;
+    }
+
+    .admin-tabs .status-tab {
+        padding-inline: 8px;
+        font-size: 14px;
+    }
+
+    .tab-count {
+        margin-left: 2px;
+        padding: 1px 5px;
+    }
+}
+
+/* ---------- Readable sizes (critique F19) ----------
+   Small print people actually need to read: nothing under 13px,
+   and body-like copy at 14px. Contrast comes from --ink-soft (5.3:1). */
+.home-footer p,
+.admin-footer p,
+.admin-footer > span,
+.signed-in small,
+.signed-in p,
+.form-description,
+.request-submit p,
+.request-step p,
+.hero-note,
+.service-content span,
+.status-badge,
+.details-status small {
+    font-size: 13px;
+}
+
+.home-footer strong,
+.admin-footer strong,
+.section-heading p,
+.account-banner p,
+.banner-button,
+.request-info-card > p,
+.request-step strong,
+.form-field label,
+.request-list-card .request-card-meta,
+.request-submit button,
+.service-page-tags {
+    font-size: 14px;
+}
+
+/* No lone last word on short paragraphs and headings (critique F39). */
+p,
+h1,
+h2,
+h3 {
+    text-wrap: pretty;
+}
+
+/* Inline SVG icons sized to the text they sit in (arrows, chevrons, checks). */
+.icon-inline {
+    display: inline-block;
+    width: 1em;
+    height: 1em;
+    vertical-align: -0.125em;
+    flex: none;
 }
