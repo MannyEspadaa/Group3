@@ -28,7 +28,7 @@ import stripe
 from email_notifications import (
     send_new_request_email,
     send_request_status_email,
-    send_payment_receipt_email
+    send_new_complaint_email
 )
 
 app = Flask(__name__)
@@ -88,6 +88,8 @@ def home():
 # Photos are stored in Firestore, so they must fit in one document (1 MB max).
 SERVICE_PHOTOS = db.collection('ServicePhotos')
 MAX_PHOTO_BYTES = 900 * 1024
+MAX_COMPLAINT_PHOTOS = 3
+MAX_COMPLAINT_PHOTO_BYTES = 250 * 1024
 ALLOWED_PHOTO_FORMATS = {'JPEG', 'PNG', 'WEBP'}
 
 # Reject uploads bigger than 20 MB before they are processed.
@@ -99,6 +101,11 @@ def upload_too_large(error):
     flash('That photo is too large. Please upload a photo under 20 MB.')
     if session.get('role') == 'admin':
         return redirect(url_for('admin_dashboard') + '#work-photos')
+    if request.endpoint in ('submit_job_complaint', 'update_job_complaint'):
+        return redirect(url_for(
+            'customer_dashboard',
+            selected=(request.view_args or {}).get('request_id', '')
+        ))
     return redirect(url_for('home'))
 
 # One entry per service page. The key is the page address: /services/<key>
@@ -139,7 +146,7 @@ SERVICES = {
 }
 
 
-def shrink_photo(uploaded_file):
+def shrink_photo(uploaded_file, max_bytes=MAX_PHOTO_BYTES):
     """Resize an uploaded photo to a web-friendly JPEG that fits in Firestore.
 
     Returns the JPEG bytes, or None if the file is not a supported image.
@@ -166,7 +173,7 @@ def shrink_photo(uploaded_file):
         for quality in (85, 75, 65):
             buffer = io.BytesIO()
             image.save(buffer, 'JPEG', quality=quality, optimize=True)
-            if buffer.tell() <= MAX_PHOTO_BYTES:
+            if buffer.tell() <= max_bytes:
                 return buffer.getvalue()
 
     return None
@@ -646,10 +653,15 @@ def admin_dashboard():
             work_request = document.to_dict() or {}
 
             work_request['RequestID'] = document.id
+            mark_overdue_request_denied(
+                db.collection('WorkRequests').document(document.id),
+                work_request
+            )
 
             status = work_request.get('Status', 'Pending')
-
-            if status == 'Pending':
+            if is_request_completed(work_request):
+                work_request['DisplayStatus'] = 'Completed'
+            elif status == 'Pending':
                 work_request['DisplayStatus'] = 'Awaiting Review'
             else:
                 work_request['DisplayStatus'] = status
@@ -665,6 +677,29 @@ def admin_dashboard():
             ),
             reverse=True
         )
+        complaint_documents = db.collection('Complaints').stream()
+        complaints = []
+        for document in complaint_documents:
+            complaint = document.to_dict() or {}
+            complaint['ComplaintID'] = document.id
+            complaints.append(complaint)
+        complaints.sort(
+            key=lambda item: (
+                item['CreatedAt'].timestamp()
+                if hasattr(item.get('CreatedAt'), 'timestamp')
+                else 0
+            ),
+            reverse=True
+        )
+        complaints_by_request = {}
+        for complaint in complaints:
+            request_id = complaint.get('RequestID')
+            if request_id:
+                complaints_by_request.setdefault(str(request_id), complaint)
+        for work_request in requests:
+            work_request['Complaint'] = complaints_by_request.get(
+                str(work_request['RequestID'])
+            )
 
     except Exception:
         app.logger.exception("Firestore admin dashboard query failed.")
@@ -672,6 +707,7 @@ def admin_dashboard():
         return render_template(
             'admin_dashboard.html',
             requests=[],
+            complaints=[],
             photos=[],
             expenses=[],
             expense_summary=summarize_expenses([]),
@@ -694,6 +730,7 @@ def admin_dashboard():
     return render_template(
         'admin_dashboard.html',
         requests=requests,
+        complaints=complaints,
         photos=photos,
         expenses=expenses,
         expense_summary=summarize_expenses(expenses),
@@ -769,6 +806,11 @@ def update_work_request(request_id):
             flash('Work request could not be found.')
             return redirect(url_for('admin_dashboard'))
 
+        work_request = document.to_dict() or {}
+        if work_request.get('Status') == 'Denied' or is_request_completed(work_request):
+            flash('Denied or completed work requests can no longer be edited.')
+            return redirect(url_for('admin_dashboard'))
+
         request_ref.update(updated_data)
 
         flash('Work request updated successfully.')
@@ -815,8 +857,15 @@ def update_work_request_status(request_id):
         work_request = document.to_dict() or {}
         old_status = work_request.get('Status', 'Pending')
 
-        if old_status != 'Pending':
-            flash('Only requests that are still pending can be accepted or denied.')
+        if is_request_completed(work_request):
+            flash('Completed work requests can no longer be changed.')
+            return redirect(url_for('admin_dashboard'))
+        if old_status == 'Denied' and new_status == 'Accepted':
+            flash('Denied work requests cannot be accepted or assigned a price.')
+            return redirect(url_for('admin_dashboard'))
+
+        if mark_overdue_request_denied(request_ref, work_request):
+            flash('This request was past its preferred date and has been automatically denied.')
             return redirect(url_for('admin_dashboard'))
 
         if work_request.get('PaymentStatus') == 'Paid':
@@ -863,7 +912,6 @@ CUSTOMER_SERVICE_NAMES = [service['name'] for service in SERVICES.values()]
 CUSTOMER_STATUS_LABELS = {
     'Pending': 'Pending',
     'Accepted': 'Approved',
-    'Completed': 'Completed',
     'Denied': 'Denied',
 }
 
@@ -887,9 +935,14 @@ def load_customer_requests(user_id):
     for document in documents:
         work_request = document.to_dict() or {}
         work_request['RequestID'] = document.id
+        mark_overdue_request_denied(document.reference, work_request)
         work_request['Status'] = work_request.get('Status', 'Pending')
-        work_request['DisplayStatus'] = CUSTOMER_STATUS_LABELS.get(
-            work_request['Status'], work_request['Status']
+        completed = is_request_completed(work_request)
+        work_request['DashboardStatus'] = 'Completed' if completed else work_request['Status']
+        work_request['DisplayStatus'] = (
+            'Completed' if completed else CUSTOMER_STATUS_LABELS.get(
+                work_request['Status'], work_request['Status']
+            )
         )
 
         created_at = work_request.get('CreatedAt')
@@ -911,6 +964,93 @@ def load_customer_requests(user_id):
         reverse=True
     )
     return customer_requests
+
+
+def load_customer_complaints(user_id):
+    """The customer's complaints, keyed by their work request ID."""
+    documents = db.collection('Complaints').where(
+        'CustomerID', '==', str(user_id)
+    ).stream()
+    return {
+        complaint.get('RequestID'): complaint
+        for document in documents
+        for complaint in [document.to_dict() or {}]
+    }
+
+
+def is_request_completed(work_request, today=None):
+    """Treat accepted requests as completed manually or the day after their scheduled date."""
+    if work_request.get('Status') != 'Accepted':
+        return False
+    if work_request.get('ManuallyCompleted'):
+        return True
+
+    scheduled_date = work_request.get('PreferredDate')
+    if isinstance(scheduled_date, datetime):
+        scheduled_date = scheduled_date.date()
+    elif not isinstance(scheduled_date, date):
+        try:
+            scheduled_date = date.fromisoformat(str(scheduled_date))
+        except (TypeError, ValueError):
+            return False
+
+    return scheduled_date < (today or date.today())
+
+
+def is_request_overdue(work_request, today=None):
+    """Pending requests become denied the day after their preferred date."""
+    if work_request.get('Status', 'Pending') != 'Pending':
+        return False
+
+    scheduled_date = work_request.get('PreferredDate')
+    if isinstance(scheduled_date, datetime):
+        scheduled_date = scheduled_date.date()
+    elif not isinstance(scheduled_date, date):
+        try:
+            scheduled_date = date.fromisoformat(str(scheduled_date))
+        except (TypeError, ValueError):
+            return False
+
+    return scheduled_date < (today or date.today())
+
+
+def mark_overdue_request_denied(request_ref, work_request):
+    if not is_request_overdue(work_request):
+        return False
+
+    request_ref.update({'Status': 'Denied'})
+    work_request['Status'] = 'Denied'
+    if not send_request_status_email(work_request, 'Denied'):
+        app.logger.error('Could not send overdue request denial email for %s.',
+                         work_request.get('RequestID', request_ref.id))
+    return True
+
+
+@app.route('/admin/request/<request_id>/complete', methods=['POST'])
+def mark_work_request_completed(request_id):
+    if session.get('role') != 'admin':
+        flash('You must be logged in as an admin.')
+        return redirect(url_for('login'))
+
+    try:
+        request_ref = db.collection('WorkRequests').document(request_id)
+        document = request_ref.get()
+        if not document.exists:
+            flash('Work request could not be found.')
+            return redirect(url_for('admin_dashboard'))
+
+        work_request = document.to_dict() or {}
+        if work_request.get('Status') != 'Accepted':
+            flash('Only accepted work requests can be marked completed.')
+            return redirect(url_for('admin_dashboard'))
+
+        request_ref.update({'ManuallyCompleted': True})
+        flash('Work request marked as completed.')
+    except Exception:
+        app.logger.exception('Work request completion update failed.')
+        flash('Unable to mark the work request as completed.')
+
+    return redirect(url_for('admin_dashboard'))
 
 
 def validate_customer_request(data, stored):
@@ -989,17 +1129,237 @@ def customer_dashboard():
 
     try:
         customer_requests = load_customer_requests(user_id)
+        customer_complaints = load_customer_complaints(user_id)
     except Exception:
         app.logger.exception('Loading customer work requests failed.')
         return render_customer_dashboard(
             requests=[],
+            complaints={},
             error='Unable to load your work requests. Please try again later.'
         ), 503
 
     return render_customer_dashboard(
         requests=customer_requests,
+        complaints=customer_complaints,
         selected_id=request.args.get('selected', '')
     )
+
+
+@app.route('/my-requests/<request_id>/complaint', methods=['POST'])
+def submit_job_complaint(request_id):
+    user_id = session.get('user_id')
+    if session.get('role') != 'customer' or not user_id:
+        flash('Please log in to submit a complaint.')
+        return redirect(url_for('login'))
+
+    uploaded_photos = [
+        photo for photo in request.files.getlist('ComplaintPhotos')
+        if photo and photo.filename
+    ]
+    if len(uploaded_photos) > MAX_COMPLAINT_PHOTOS:
+        flash(f'Please attach no more than {MAX_COMPLAINT_PHOTOS} photos.')
+        return redirect(url_for('customer_dashboard', selected=request_id))
+
+    description = request.form.get('Complaint', '').strip()
+    if len(description) < 10 or len(description) > 2000:
+        flash('Please describe the issue in 10 to 2,000 characters.')
+        return redirect(url_for('customer_dashboard', selected=request_id))
+
+    try:
+        request_ref = db.collection('WorkRequests').document(request_id)
+        work_request_doc = request_ref.get()
+        work_request = (work_request_doc.to_dict() or {}) if work_request_doc.exists else None
+        if work_request is None or str(work_request.get('CustomerID')) != str(user_id):
+            flash('That completed job could not be found.')
+            return redirect(url_for('customer_dashboard'))
+
+        if not is_request_completed(work_request):
+            flash('You can submit a complaint after the job is completed.')
+            return redirect(url_for('customer_dashboard', selected=request_id))
+
+        complaint_images = []
+        for photo in uploaded_photos:
+            image_data = shrink_photo(
+                photo,
+                max_bytes=MAX_COMPLAINT_PHOTO_BYTES
+            )
+            if image_data is None:
+                flash('Please upload JPG, PNG, or WEBP photos that can be resized below 250 KB each.')
+                return redirect(url_for('customer_dashboard', selected=request_id))
+            complaint_images.append(image_data)
+
+        complaint = {
+            'RequestID': request_id,
+            'CustomerID': str(user_id),
+            'CustomerName': (
+                f"{work_request.get('FirstName', '')} "
+                f"{work_request.get('LastName', '')}"
+            ).strip(),
+            'CustomerEmail': work_request.get('Email', ''),
+            'CustomerPhone': work_request.get('PhoneNumber', ''),
+            'Service': work_request.get('Service', ''),
+            'Address': ', '.join(filter(None, (
+                work_request.get('Address', ''),
+                work_request.get('City', ''),
+                work_request.get('State', ''),
+                work_request.get('ZipCode', '')
+            ))),
+            'Description': description,
+            'Images': complaint_images,
+            'Status': 'Open',
+            'CreatedAt': firestore.SERVER_TIMESTAMP
+        }
+        complaint_ref = db.collection('Complaints').document(request_id)
+        complaint_ref.create(complaint)
+    except AlreadyExists:
+        flash('A complaint has already been submitted for this job.')
+        return redirect(url_for('customer_dashboard', selected=request_id))
+    except Exception:
+        app.logger.exception('Customer job complaint submission failed.')
+        flash('Unable to submit your complaint. Please try again.')
+        return redirect(url_for('customer_dashboard', selected=request_id))
+
+    email_sent = send_new_complaint_email(complaint)
+    flash('Your complaint has been submitted.', 'success')
+    if not email_sent:
+        flash('Your complaint was saved, but the admin notification email could not be sent.')
+    return redirect(url_for('customer_dashboard', selected=request_id))
+
+
+@app.route('/my-requests/<request_id>/complaint/photos/<int:image_index>')
+def complaint_photo(request_id, image_index):
+    user_id = session.get('user_id')
+    role = session.get('role')
+    if role != 'admin' and (role != 'customer' or not user_id):
+        flash('Please log in to view complaint photos.')
+        return redirect(url_for('login'))
+
+    complaint_doc = db.collection('Complaints').document(request_id).get()
+    if not complaint_doc.exists:
+        abort(404)
+
+    complaint = complaint_doc.to_dict() or {}
+    if role == 'customer' and str(complaint.get('CustomerID')) != str(user_id):
+        abort(404)
+
+    images = complaint.get('Images', [])
+    if not isinstance(images, list) or not 0 <= image_index < len(images):
+        abort(404)
+
+    response = Response(bytes(images[image_index]), mimetype='image/jpeg')
+    response.headers['Cache-Control'] = 'private, no-store'
+    return response
+
+
+@app.route('/my-requests/<request_id>/complaint/update', methods=['POST'])
+def update_job_complaint(request_id):
+    user_id = session.get('user_id')
+    if session.get('role') != 'customer' or not user_id:
+        flash('Please log in to edit a complaint.')
+        return redirect(url_for('login'))
+
+    description = request.form.get('Complaint', '').strip()
+    if len(description) < 10 or len(description) > 2000:
+        flash('Please describe the issue in 10 to 2,000 characters.')
+        return redirect(url_for('customer_dashboard', selected=request_id))
+
+    uploaded_photos = [
+        photo for photo in request.files.getlist('ComplaintPhotos')
+        if photo and photo.filename
+    ]
+    if len(uploaded_photos) > MAX_COMPLAINT_PHOTOS:
+        flash(f'Please attach no more than {MAX_COMPLAINT_PHOTOS} new photos.')
+        return redirect(url_for('customer_dashboard', selected=request_id))
+
+    try:
+        complaint_ref = db.collection('Complaints').document(request_id)
+        complaint_doc = complaint_ref.get()
+        complaint = (
+            (complaint_doc.to_dict() or {})
+            if complaint_doc.exists
+            else None
+        )
+        if complaint is None or str(complaint.get('CustomerID')) != str(user_id):
+            flash('That complaint could not be found.')
+            return redirect(url_for('customer_dashboard'))
+
+        existing_images = complaint.get('Images', [])
+        if not isinstance(existing_images, list):
+            app.logger.error('Complaint %s has invalid image data.', request_id)
+            flash('Unable to edit your complaint. Please contact us for help.')
+            return redirect(url_for('customer_dashboard', selected=request_id))
+
+        remove_values = request.form.getlist('RemoveComplaintImages')
+        try:
+            remove_indices = {int(value) for value in remove_values}
+        except ValueError:
+            flash('Unable to update the selected complaint photos.')
+            return redirect(url_for('customer_dashboard', selected=request_id))
+        if any(index < 0 or index >= len(existing_images) for index in remove_indices):
+            flash('Unable to update the selected complaint photos.')
+            return redirect(url_for('customer_dashboard', selected=request_id))
+
+        complaint_images = [
+            image for index, image in enumerate(existing_images)
+            if index not in remove_indices
+        ]
+        if len(complaint_images) + len(uploaded_photos) > MAX_COMPLAINT_PHOTOS:
+            flash(f'Your complaint can include no more than {MAX_COMPLAINT_PHOTOS} photos.')
+            return redirect(url_for('customer_dashboard', selected=request_id))
+
+        for photo in uploaded_photos:
+            image_data = shrink_photo(
+                photo,
+                max_bytes=MAX_COMPLAINT_PHOTO_BYTES
+            )
+            if image_data is None:
+                flash('Please upload JPG, PNG, or WEBP photos that can be resized below 250 KB each.')
+                return redirect(url_for('customer_dashboard', selected=request_id))
+            complaint_images.append(image_data)
+
+        complaint_ref.update({
+            'Description': description,
+            'Images': complaint_images,
+            'UpdatedAt': firestore.SERVER_TIMESTAMP
+        })
+    except Exception:
+        app.logger.exception('Updating customer job complaint failed.')
+        flash('Unable to update your complaint. Please try again.')
+        return redirect(url_for('customer_dashboard', selected=request_id))
+
+    flash('Your complaint has been updated.', 'success')
+    return redirect(url_for('customer_dashboard', selected=request_id))
+
+
+@app.route('/admin/complaints/<request_id>/resolve', methods=['POST'])
+def resolve_job_complaint(request_id):
+    if session.get('role') != 'admin':
+        flash('You must be logged in as an admin.')
+        return redirect(url_for('login'))
+
+    try:
+        complaint_ref = db.collection('Complaints').document(request_id)
+        complaint_doc = complaint_ref.get()
+        if not complaint_doc.exists:
+            flash('That complaint could not be found.')
+            return redirect(url_for('admin_dashboard'))
+
+        complaint = complaint_doc.to_dict() or {}
+        if str(complaint.get('Status', 'Open')).lower() == 'resolved':
+            flash('This complaint is already resolved.')
+            return redirect(url_for('admin_dashboard'))
+
+        complaint_ref.update({
+            'Status': 'Resolved',
+            'ResolvedAt': firestore.SERVER_TIMESTAMP
+        })
+    except Exception:
+        app.logger.exception('Resolving customer job complaint failed.')
+        flash('Unable to resolve the complaint. Please try again.')
+        return redirect(url_for('admin_dashboard'))
+
+    flash('Complaint marked as resolved.', 'success')
+    return redirect(url_for('admin_dashboard'))
 
 
 @app.route('/my-requests/<request_id>/update', methods=['POST'])
@@ -1120,8 +1480,8 @@ def load_own_request(request_id, user_id):
 
 def payment_problem(work_request):
     """Why this request can't be paid right now, or None if it can."""
-    if work_request.get('Status') != 'Completed':
-        return 'Payment will be available once the work has been completed.'
+    if work_request.get('Status') != 'Accepted':
+        return 'You can pay once we\'ve approved the job.'
     if work_request.get('PaymentStatus') == 'Paid':
         return 'This job is already paid for. Thank you!'
     if not isinstance(work_request.get('PriceCents'), int):
@@ -1129,68 +1489,10 @@ def payment_problem(work_request):
     return None
 
 
-def send_receipt_if_ready(request_ref):
-    """Send one receipt only when the job is completed and payment is confirmed."""
-
-    transaction = db.transaction()
-
-    @firestore.transactional
-    def claim_receipt(transaction):
-        document = request_ref.get(transaction=transaction)
-        if not document.exists:
-            return 'not_ready', None
-
-        work_request = document.to_dict() or {}
-        if (
-            work_request.get('Status') != 'Completed'
-            or work_request.get('PaymentStatus') != 'Paid'
-        ):
-            return 'not_ready', None
-
-        receipt_status = work_request.get('ReceiptStatus', '')
-        if receipt_status == 'Sent':
-            return 'already_sent', work_request
-        if receipt_status == 'Sending':
-            return 'already_sending', work_request
-
-        transaction.update(request_ref, {
-            'ReceiptStatus': 'Sending',
-            'ReceiptAttemptAt': datetime.now(timezone.utc),
-        })
-        return 'claimed', work_request
-
-    try:
-        claim_status, work_request = claim_receipt(transaction)
-    except Exception:
-        app.logger.exception('Unable to claim payment receipt.')
-        return 'failed'
-
-    if claim_status != 'claimed':
-        return claim_status
-
-    receipt_id = request_ref.id
-    try:
-        email_sent = send_payment_receipt_email(work_request, receipt_id)
-        request_ref.update({
-            'ReceiptStatus': 'Sent' if email_sent else 'Failed',
-            'ReceiptSentAt': datetime.now(timezone.utc) if email_sent else None,
-        })
-        return 'sent' if email_sent else 'failed'
-    except Exception:
-        app.logger.exception('Sending payment receipt failed.')
-        try:
-            request_ref.update({'ReceiptStatus': 'Failed'})
-        except Exception:
-            app.logger.exception('Unable to update receipt status after email failure.')
-        return 'failed'
-
-
 def mark_request_paid(request_id, checkout_session):
-    """Record a completed Stripe payment, then send the receipt once eligible."""
-
+    """Record a finished Stripe Checkout payment. Safe to call more than once."""
     if checkout_session.get('payment_status') != 'paid':
         return False
-
     metadata = checkout_session.get('metadata') or {}
     if metadata.get('request_id') != request_id:
         return False
@@ -1199,39 +1501,18 @@ def mark_request_paid(request_id, checkout_session):
     document = request_ref.get()
     if not document.exists:
         return False
-
     work_request = document.to_dict() or {}
-    if work_request.get('Status') != 'Completed':
-        app.logger.warning(
-            'Stripe payment for request %s cannot be recorded before job completion.',
-            request_id
-        )
-        return False
-
     if work_request.get('PaymentStatus') == 'Paid':
-        send_receipt_if_ready(request_ref)
         return True
 
-    expected_amount = work_request.get('PriceCents')
-    paid_amount = checkout_session.get('amount_total')
-    if not isinstance(expected_amount, int) or paid_amount != expected_amount:
-        app.logger.error(
-            'Stripe amount mismatch for request %s; payment was not recorded.',
-            request_id
-        )
-        return False
-
-    if work_request.get('PaymentStatus') != 'Paid':
-        request_ref.update({
-            'PaymentStatus': 'Paid',
-            'PaymentMethod': 'Online',
-            'AmountPaidCents': paid_amount,
-            'PaidAt': datetime.now(timezone.utc),
-            'StripeSessionID': checkout_session.get('id'),
-            'StripePaymentIntent': checkout_session.get('payment_intent') or '',
-        })
-
-    send_receipt_if_ready(request_ref)
+    request_ref.update({
+        'PaymentStatus': 'Paid',
+        'PaymentMethod': 'Online',
+        'AmountPaidCents': checkout_session.get('amount_total'),
+        'PaidAt': datetime.now(timezone.utc),
+        'StripeSessionID': checkout_session.get('id'),
+        'StripePaymentIntent': checkout_session.get('payment_intent') or '',
+    })
     return True
 
 
@@ -1320,12 +1601,7 @@ def payment_complete(request_id):
             return redirect(url_for('customer_dashboard'))
 
         if work_request.get('PaymentStatus') == 'Paid':
-            receipt_result = send_receipt_if_ready(
-                db.collection('WorkRequests').document(request_id)
-            )
             flash('Payment received. Thank you!', 'success')
-            if receipt_result == 'failed':
-                flash('Your payment is recorded, but the receipt email could not be sent yet.')
             return redirect(url_for('customer_dashboard', selected=request_id))
 
         checkout = stripe.checkout.Session.retrieve(session_id).to_dict()
@@ -1361,9 +1637,7 @@ def stripe_webhook():
         request_id = (checkout.get('metadata') or {}).get('request_id')
         if request_id:
             try:
-                payment_recorded = mark_request_paid(request_id, checkout)
-                if not payment_recorded and checkout.get('payment_status') == 'paid':
-                    return 'Job is not completed or payment details do not match', 500
+                mark_request_paid(request_id, checkout)
             except Exception:
                 app.logger.exception('Recording Stripe payment failed.')
                 return 'Try again', 500
@@ -1414,8 +1688,6 @@ def update_request_price(request_id):
         work_request = (document.to_dict() or {}) if document.exists else None
         if work_request is None:
             flash('Work request could not be found.')
-        elif work_request.get('Status') != 'Accepted':
-            flash('The price can only be changed after approval and before the job is completed.')
         elif work_request.get('PaymentStatus') == 'Paid':
             flash('This job is already paid for, so its price can\'t change.')
         else:
@@ -1424,38 +1696,6 @@ def update_request_price(request_id):
     except Exception:
         app.logger.exception('Updating job price failed.')
         flash('Unable to update the price.')
-
-    return redirect(url_for('admin_dashboard'))
-
-
-@app.route('/admin/request/<request_id>/complete', methods=['POST'])
-def mark_request_completed(request_id):
-    if session.get('role') != 'admin':
-        flash('You must be logged in as an admin.')
-        return redirect(url_for('login'))
-
-    try:
-        request_ref = db.collection('WorkRequests').document(request_id)
-        document = request_ref.get()
-        work_request = (document.to_dict() or {}) if document.exists else None
-
-        if work_request is None:
-            flash('Work request could not be found.')
-        elif work_request.get('Status') == 'Completed':
-            flash('This job is already marked completed.')
-        elif work_request.get('Status') != 'Accepted':
-            flash('Only approved jobs can be marked completed.')
-        elif not isinstance(work_request.get('PriceCents'), int):
-            flash('Set a price before marking this job completed.')
-        else:
-            request_ref.update({
-                'Status': 'Completed',
-                'CompletedAt': datetime.now(timezone.utc),
-            })
-            flash('Job marked completed. Payment is now available to the customer.', 'success')
-    except Exception:
-        app.logger.exception('Marking job completed failed.')
-        flash('Unable to mark this job completed.')
 
     return redirect(url_for('admin_dashboard'))
 
@@ -1472,13 +1712,10 @@ def mark_paid_in_person(request_id):
         work_request = (document.to_dict() or {}) if document.exists else None
         if work_request is None:
             flash('Work request could not be found.')
-        elif work_request.get('Status') != 'Completed' or not isinstance(work_request.get('PriceCents'), int):
-            flash('Only completed jobs with a price can be marked paid.')
+        elif work_request.get('Status') != 'Accepted' or not isinstance(work_request.get('PriceCents'), int):
+            flash('Only approved jobs with a price can be marked paid.')
         elif work_request.get('PaymentStatus') == 'Paid':
-            receipt_result = send_receipt_if_ready(request_ref)
             flash('This job is already marked paid.')
-            if receipt_result == 'failed':
-                flash('The payment receipt email could not be sent. Please check the email settings and try again.')
         else:
             request_ref.update({
                 'PaymentStatus': 'Paid',
@@ -1486,10 +1723,7 @@ def mark_paid_in_person(request_id):
                 'AmountPaidCents': work_request['PriceCents'],
                 'PaidAt': datetime.now(timezone.utc),
             })
-            receipt_result = send_receipt_if_ready(request_ref)
             flash(f'Marked {format_cents(work_request["PriceCents"])} as paid in person.')
-            if receipt_result == 'failed':
-                flash('Payment was recorded, but the receipt email could not be sent. Check the email settings and retry later.')
     except Exception:
         app.logger.exception('Marking job paid failed.')
         flash('Unable to mark this job paid.')
