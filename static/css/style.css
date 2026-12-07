@@ -193,46 +193,7 @@ button:disabled {
     border-radius: 5px;
     font-weight: 600;
 }
-/* HOMEPAGE HERO */
-.home-hero {
-    max-width: 1120px;
-    margin: 0 auto;
-    padding: 65px 30px 55px;
-    display: grid;
-    grid-template-columns: 1.1fr 0.9fr;
-    align-items: center;
-    gap: 55px;
-    background: transparent;
-    border: none;
-    box-shadow: none;
-}
-.eyebrow {
-    color: var(--blue);
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.5px;
-}
-.hero-content h1 {
-    margin: 15px 0;
-    color: #244e68;
-    font-size: clamp(34px, 4.5vw, 52px);
-    line-height: 1.12;
-    letter-spacing: -1px;
-}
-.hero-content > p {
-    max-width: 450px;
-    color: var(--ink-soft);
-    font-size: 15px;
-}
-.hero-buttons {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 12px;
-}
-.hero-buttons a {
-    margin-top: 0;
-}
+/* BUTTONS AND ICONS */
 .secondary-button {
     display: inline-flex;
     align-items: center;
@@ -246,64 +207,6 @@ button:disabled {
     font-size: 13px;
     font-weight: 600;
 }
-.hero-note {
-    margin-top: 18px;
-    color: var(--ink-soft);
-    font-size: 11px;
-}
-/* HERO IMAGE PLACEHOLDER */
-.hero-image-placeholder {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    overflow: hidden;
-}
-.hero-logo-image {
-    width: 100%;
-    max-width: 500px;
-    height: auto;
-    object-fit: contain;
-    display: block;
-}
-/* HOMEPAGE SERVICES */
-.services-section {
-    max-width: 1120px;
-    margin: 0 auto;
-    padding: 0 30px 35px;
-    background: transparent;
-    border: none;
-    box-shadow: none;
-}
-.section-heading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 18px;
-}
-.section-heading h2 {
-    margin: 0;
-    color: #244e68;
-    font-size: 25px;
-}
-.section-heading p {
-    color: var(--ink-soft);
-    font-size: 12px;
-}
-.services-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 18px;
-}
-.service-card {
-    min-height: 125px;
-    padding: 23px;
-    display: flex;
-    align-items: flex-start;
-    gap: 17px;
-    background: white;
-    border: 1px solid #d7e5ed;
-    border-radius: 10px;
-}
 .service-icon {
     width: 43px;
     height: 43px;
@@ -315,54 +218,6 @@ button:disabled {
     background: #e9f4fa;
     color: var(--blue);
     font-size: 22px;
-}
-.service-content h3 {
-    margin: 0 0 5px;
-    color: #244e68;
-    font-size: 18px;
-}
-.service-content p {
-    margin: 0 0 8px;
-    color: var(--ink-soft);
-    font-size: 13px;
-}
-.service-content span {
-    color: var(--blue);
-    font-size: 11px;
-    font-weight: 600;
-}
-/* HOMEPAGE ACCOUNT BANNER */
-.account-banner {
-    max-width: none;
-    padding: 25px 5.5%;
-    background: #e5f1f8;
-    border: none;
-    border-radius: 0;
-    box-shadow: none;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 20px;
-}
-.account-banner h2 {
-    margin: 0 0 3px;
-    color: #244e68;
-    font-size: 19px;
-}
-.account-banner p {
-    margin: 0;
-    color: var(--ink-soft);
-    font-size: 12px;
-}
-.banner-button {
-    flex-shrink: 0;
-    padding: 12px 18px;
-    background: white;
-    border: 1px solid #d7e5ed;
-    border-radius: 5px;
-    color: #244e68;
-    font-size: 12px;
-    font-weight: 600;
 }
 /* HOMEPAGE FOOTER */
 .home-footer {
@@ -399,23 +254,6 @@ button:disabled {
         flex-wrap: wrap;
         gap: 15px;
     }
-    .home-hero {
-        grid-template-columns: 1fr;
-        gap: 30px;
-        padding: 45px 6%;
-    }
-    .hero-image-placeholder {
-        min-height: 230px;
-    }
-    .services-section {
-        padding: 0 6% 30px;
-    }
-    .services-grid {
-        grid-template-columns: 1fr;
-    }
-    .account-banner {
-        padding: 25px 6%;
-    }
     button {
         width: 100%;
     }
@@ -429,25 +267,6 @@ button:disabled {
         gap: 12px;
         font-size: 12px;
     }
-    .hero-content h1 {
-        font-size: 36px;
-    }
-    .hero-buttons {
-        align-items: stretch;
-        flex-direction: column;
-    }
-    .section-heading {
-        align-items: flex-start;
-        flex-direction: column;
-        gap: 5px;
-    }
-    .service-card {
-        padding: 18px;
-    }
-    .account-banner {
-        align-items: flex-start;
-        flex-direction: column;
-    }
 }
 /* ACCESSIBILITY */
 @media (prefers-reduced-motion: reduce) {
@@ -459,7 +278,6 @@ button:disabled {
         animation: none !important;
     }
 }
-
 
 /* ============================= */
 /* REQUEST WORK PAGE             */
@@ -772,7 +590,6 @@ button:disabled {
     }
 }
 
-
 /* =========================================
    ADMIN DASHBOARD
 ========================================= */
@@ -860,12 +677,6 @@ button:disabled {
 
 .admin-heading {
     margin-bottom: 23px;
-}
-
-.admin-eyebrow {
-    color: #2865b8;
-    font-size: 11px;
-    font-weight: 700;
 }
 
 .admin-heading h1 {
@@ -1537,24 +1348,6 @@ button:disabled {
    SERVICE PAGES AND WORK PHOTOS
    ============================== */
 
-/* Clickable service cards on the home page */
-.service-card-link {
-    color: inherit;
-    transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
-}
-
-.service-card-link:hover {
-    color: inherit;
-    border-color: #8ab0e6;
-    box-shadow: 0 6px 18px rgb(36 56 73 / 8%);
-    transform: translateY(-2px);
-}
-
-.service-card-link:focus-visible {
-    outline: 3px solid #c5e0ef;
-    outline-offset: 2px;
-}
-
 /* Service page heading */
 .service-back-link {
     display: inline-block;
@@ -1945,7 +1738,6 @@ button:disabled {
     }
 }
 
-
 /* ==============================================================
    DESIGN REFRESH + MOTION
    Keep this block at the end of the file so it wins over the
@@ -2018,7 +1810,6 @@ html {
 
 /* ---------- Solid panels, one radius, no decorative shadows ---------- */
 section,
-.service-card,
 .request-form-card,
 .request-info-card,
 .request-list-card,
@@ -2032,12 +1823,6 @@ section,
     border: 1px solid var(--line);
     border-radius: var(--radius);
     box-shadow: none;
-}
-
-.services-section,
-.home-hero {
-    background: transparent;
-    border: none;
 }
 
 .home-header,
@@ -2086,13 +1871,11 @@ button:hover,
 button:active:not(:disabled),
 .primary-button:active,
 .secondary-button:active,
-.banner-button:active,
 .nav-button:active {
     transform: scale(0.97);
 }
 
-.secondary-button,
-.banner-button {
+.secondary-button {
     border: 1px solid var(--line);
     border-radius: var(--radius);
     background: #fff;
@@ -2100,25 +1883,21 @@ button:active:not(:disabled),
     transition: border-color var(--dur-fast) ease, transform var(--dur-fast) var(--ease-out);
 }
 
-.secondary-button:hover,
-.banner-button:hover {
+.secondary-button:hover {
     border-color: var(--blue);
     color: var(--ink);
 }
 
 /* The arrow in "→" buttons nudges forward on hover */
 .primary-button span,
-.nav-button span,
-.banner-button span,
-.service-cta-arrow {
+.nav-button span {
     display: inline-block;
     margin-left: 6px;
     transition: transform var(--dur-ui) var(--ease-out);
 }
 
 .primary-button:hover span,
-.nav-button:hover span,
-.banner-button:hover span {
+.nav-button:hover span {
     transform: translateX(3px);
 }
 
@@ -2157,17 +1936,6 @@ button.is-busy::after {
 
 /* ---------- Page entrance ---------- */
 
-/* Hero: rises in once on load */
-.hero-content > *,
-.hero-image-placeholder {
-    animation: rise var(--dur-big) var(--ease-out) backwards;
-}
-
-.hero-content > :nth-child(2) { animation-delay: 50ms; }
-.hero-content > :nth-child(3) { animation-delay: 100ms; }
-.hero-content > :nth-child(4) { animation-delay: 150ms; }
-.hero-image-placeholder { animation-name: settle; animation-delay: 120ms; }
-
 /* Lists that stagger in when scrolled into view. site.js sets --i
    on each child (capped at 6) and adds .is-in. "backwards" fill
    means the animation lets go when it ends, so hover still works. */
@@ -2187,13 +1955,6 @@ button.is-busy::after {
     }
 }
 
-@keyframes settle {
-    from {
-        opacity: 0;
-        transform: scale(0.96);
-    }
-}
-
 /* Flash messages fade down into place */
 #message,
 .admin-error,
@@ -2208,64 +1969,7 @@ button.is-busy::after {
     }
 }
 
-/* ---------- Home ---------- */
-
-.hero-content > p {
-    max-width: 46ch;
-    color: var(--ink-soft);
-    font-size: 17px;
-}
-
-.hero-content h1 {
-    color: var(--ink);
-    font-weight: 600;
-    letter-spacing: -0.02em;
-}
-
-.services-section {
-    padding-top: 24px;
-    padding-bottom: 72px;
-}
-
-.section-heading {
-    align-items: baseline;
-    margin-bottom: 22px;
-}
-
-.section-heading h2 {
-    color: var(--ink);
-    font-size: 28px;
-}
-
-.section-heading p {
-    color: var(--ink-soft);
-    font-size: 14px;
-}
-
-/* Powerwashing is the business's name, so it gets the wide card */
-.services-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.service-card--lead {
-    grid-column: 1 / -1;
-    padding: 30px;
-}
-
-.service-card--lead h3 {
-    font-size: 24px;
-}
-
-.service-card--lead .service-content p {
-    max-width: 60ch;
-    font-size: 15px;
-    color: var(--ink-soft);
-}
-
-.service-card--lead .service-icon {
-    width: 56px;
-    height: 56px;
-}
+/* ---------- Service icons and footer ---------- */
 
 .service-icon {
     border-radius: var(--radius);
@@ -2278,72 +1982,11 @@ button.is-busy::after {
     height: 55%;
 }
 
-.service-content h3 {
-    color: var(--ink);
-}
-
-.service-content p {
-    color: var(--ink-soft);
-}
-
-.service-content span {
-    color: var(--blue);
-}
-
-.service-cta {
-    display: block;
-    width: fit-content;
-    margin-top: 12px;
-    color: var(--blue);
-    font-size: 13px;
-    font-weight: 600;
-}
-
-/* Hover changes one thing: the card lifts. Press pushes it back. */
-.service-card-link {
-    color: inherit;
-    transition: transform var(--dur-ui) var(--ease-out);
-}
-
-.service-card-link:hover {
-    color: inherit;
-    border-color: var(--line);
-    box-shadow: none;
-    transform: translateY(-3px);
-}
-
-.service-card-link:hover .service-cta-arrow {
-    transform: translateX(3px);
-}
-
-.service-card-link:active {
-    transform: translateY(0) scale(0.985);
-    transition-duration: var(--dur-fast);
-}
-
-.account-banner {
-    background: var(--blue-wash);
-    border: none;
-    border-radius: 0;
-}
-
-.account-banner h2 {
-    color: var(--ink);
-}
-
-.account-banner p {
-    color: var(--ink-soft);
-    font-size: 14px;
-}
-
 .home-footer strong {
     color: var(--ink);
 }
 
 @media (max-width: 750px) {
-    .services-grid {
-        grid-template-columns: 1fr;
-    }
 
     /* The old mobile body padding boxed in the full-width header */
     body:has(> .home-header),
@@ -2657,7 +2300,6 @@ textarea {
 }
 
 /* ---------- Admin ---------- */
-.admin-eyebrow,
 .admin-account {
     color: var(--blue);
 }
@@ -3558,10 +3200,6 @@ html:not(.js) .admin-tabs .status-tab.active {
     from { opacity: 0; transform: translateY(8px) scale(0.98); }
 }
 
-@keyframes fade-in {
-    from { opacity: 0; }
-}
-
 .confirm-dialog h2 {
     margin: 0 0 8px;
     font-size: 20px;
@@ -3632,8 +3270,6 @@ html:not(.js) .admin-tabs .status-tab.active {
 .form-description,
 .request-submit p,
 .request-step p,
-.hero-note,
-.service-content span,
 .status-badge,
 .details-status small {
     font-size: 13px;
@@ -3641,9 +3277,6 @@ html:not(.js) .admin-tabs .status-tab.active {
 
 .home-footer strong,
 .admin-footer strong,
-.section-heading p,
-.account-banner p,
-.banner-button,
 .request-info-card > p,
 .request-step strong,
 .form-field label,

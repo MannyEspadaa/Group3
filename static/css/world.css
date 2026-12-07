@@ -147,7 +147,6 @@ h2 {
 button,
 .primary-button,
 .secondary-button,
-.banner-button,
 .job-call,
 .customer-request-link,
 .request-submit button,
@@ -423,8 +422,7 @@ body.home-page {
     animation: orbit-turn 26s linear infinite;
 }
 
-.hero-orbit::after {
-    content: "";
+.hero-orbit-dot {
     position: absolute;
     top: 14%;
     left: 14%;
@@ -1197,6 +1195,129 @@ html:not(.js) .hero-pill-word + .hero-pill-word {
     .pay-card { padding: 18px; }
     .pay-options form,
     .pay-options button { width: 100%; }
+}
+
+/* ---------- Scroll motion (site.js: setupScrollIn, setupScrollDepth) ---------- */
+/* Sections below the fold rise and sharpen into place as they arrive. */
+.js .scroll-wait {
+    opacity: 0;
+    transform: translateY(44px) scale(0.985);
+}
+
+.js .scroll-wait.scroll-in {
+    opacity: 1;
+    transform: none;
+    transition:
+        opacity 520ms ease-out var(--scroll-delay, 0ms),
+        transform 760ms var(--ease-out) var(--scroll-delay, 0ms);
+}
+
+/* Home hero: as you scroll past it, the headline lifts away and fades while
+   the sphere sinks more slowly than the page, so the two read as layers. */
+.hero-copy {
+    translate: 0 calc(var(--hero-p, 0) * -90px);
+    opacity: calc(1 - var(--hero-p, 0) * 0.85);
+}
+
+.hero-drop {
+    translate: 0 calc(var(--hero-p, 0) * 160px);
+    scale: calc(1 - var(--hero-p, 0) * 0.12);
+}
+
+.hero-orbit {
+    scale: calc(1 + var(--hero-p, 0) * 0.18);
+}
+
+/* Statement rings open out while the words light up. */
+.statement::before {
+    scale: calc(0.82 + var(--statement-p, 0) * 0.32);
+}
+
+.statement::after {
+    scale: calc(1.12 - var(--statement-p, 0) * 0.22);
+    opacity: calc(0.4 + var(--statement-p, 0) * 0.6);
+}
+
+/* Travelling orb (site.js: setupTravelOrb). White like the orbit dot over the
+   hero, blue on the light sections. Its halo opens out when it reaches a stop. */
+.travel-orb {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 30;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--blue);
+    /* The white rim keeps it visible when it passes over the blue service orbs. */
+    box-shadow: 0 0 0 2px #fff, 0 0 0 7px rgba(29, 104, 147, 0.16);
+    opacity: 0;
+    pointer-events: none;
+    will-change: transform;
+    transition:
+        opacity 200ms ease,
+        background-color 300ms ease,
+        box-shadow 320ms var(--ease-out);
+}
+
+.travel-orb.is-visible {
+    opacity: 1;
+}
+
+.travel-orb.is-docked {
+    box-shadow:
+        0 0 0 2px #fff,
+        0 0 0 9px rgba(29, 104, 147, 0.16),
+        0 0 0 19px rgba(29, 104, 147, 0.07);
+}
+
+.travel-orb.on-dark {
+    background: #fff;
+    box-shadow: 0 0 0 0 #fff, 0 0 0 6px rgba(255, 255, 255, 0.16);
+}
+
+/* The orb's grown-up form: site.js copies the look of the icon it is becoming
+   onto this, then scales it between dot size and full size as you scroll. */
+.travel-morph {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 29;
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    border-radius: 50%;
+    opacity: 0;
+    pointer-events: none;
+    transform-origin: 50% 50%;
+    will-change: transform, opacity;
+}
+
+.travel-morph svg {
+    display: block;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+/* Standing in for a link: pressing the copy presses the real one (site.js). */
+.travel-morph.is-pressable {
+    pointer-events: auto;
+    cursor: pointer;
+}
+
+/* A real icon the orb is standing in for. */
+.orb-borrowed {
+    visibility: hidden;
+}
+
+.hero-orbit-dot {
+    transition: opacity 200ms ease;
+}
+
+.hero-orbit-dot.is-away {
+    opacity: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {
