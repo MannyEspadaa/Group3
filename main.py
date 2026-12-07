@@ -1,51 +1,105 @@
-"""Universal Power Washing: the website and its Flask routes.
-
-Customers browse services, send work requests, track and pay for them.
-The admin reviews requests, sets prices, and manages photos, expenses and complaints.
-Data lives in Firestore (see firebase_config.py); settings come from .env.
-"""
-import hashlib
-import hmac
 import io
 import json
 import os
 import re
+import hashlib
+import hmac
 import secrets
+import uuid
 from datetime import date, datetime, timezone
-from functools import wraps
-
-import stripe
-from dotenv import load_dotenv
+from werkzeug.utils import secure_filename
 from firebase_admin import firestore
-from flask import Flask, Response, abort, flash, redirect, render_template, request, session, url_for
-from google.api_core.exceptions import AlreadyExists, GoogleAPICallError
 from PIL import Image, ImageOps
-from werkzeug.security import check_password_hash, generate_password_hash
 
+from flask import (
+    Flask, render_template, request, redirect,
+    url_for, session, jsonify, flash, abort, Response
+)
+
+from werkzeug.security import generate_password_hash, check_password_hash
+from google.api_core.exceptions import AlreadyExists, GoogleAPICallError
+from firebase_config import db
+
+from dotenv import load_dotenv
 load_dotenv()
 
-from email_notifications import (  # noqa: E402  (reads settings loaded above)
-    send_new_complaint_email,
+import stripe
+
+from email_notifications import (
     send_new_request_email,
     send_request_status_email,
+    send_payment_receipt_email
 )
-from firebase_config import db  # noqa: E402
 
 app = Flask(__name__)
-app.secret_key = os.environ.get('FLASK_SECRET_KEY') or secrets.token_hex(32)
-app.config['MAX_CONTENT_LENGTH'] = 20 * 1024 * 1024  # reject uploads over 20 MB
 
-CUSTOMERS = db.collection('Customer')
-WORK_REQUESTS = db.collection('WorkRequests')
-COMPLAINTS = db.collection('Complaints')
-SERVICE_PHOTOS = db.collection('ServicePhotos')
-EXPENSES = db.collection('Expenses')
+app.secret_key = os.environ.get("FLASK_SECRET_KEY") or secrets.token_hex(32)
 
 EMAIL_PATTERN = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
-AMOUNT_PATTERN = re.compile(r'^\d+(\.\d{1,2})?$')
-MAX_AMOUNT_CENTS = 100_000_000      # $1,000,000
-MAX_PHOTO_BYTES = 900 * 1024        # a Firestore document holds at most 1 MB
+
+# Firestore collection
+CUSTOMERS = db.collection("Customer")
+
+
+# Find a customer using their email address
+def find_customer_by_email(email):
+
+    customers = CUSTOMERS.where(
+        "Email", "==", email
+    ).limit(1).stream()
+
+    for document in customers:
+        customer = document.to_dict()
+        customer["CustomerID"] = document.id
+        return customer
+
+    return None
+
+
+def firebase_admin_authenticated(email, password):
+    try:
+        admin_documents = db.collection('Admin').where(
+            'Email', '==', email
+        ).limit(1).stream()
+        for document in admin_documents:
+            admin = document.to_dict() or {}
+            stored_password = admin.get('Password', '')
+            if not isinstance(stored_password, str):
+                return False
+            if stored_password.startswith(('scrypt:', 'pbkdf2:')):
+                return check_password_hash(stored_password, password)
+            return bool(stored_password) and hmac.compare_digest(
+                stored_password.encode('utf-8'), password.encode('utf-8')
+            )
+        return False
+    except GoogleAPICallError as error:
+        raise RuntimeError('Unable to check Firestore admin credentials.') from error
+
+
+# HOME PAGE
+@app.route('/')
+def home():
+    return render_template('home.html')
+
+# ==============================
+# SERVICE PAGES AND WORK PHOTOS
+# ==============================
+
+# Photos are stored in Firestore, so they must fit in one document (1 MB max).
+SERVICE_PHOTOS = db.collection('ServicePhotos')
+MAX_PHOTO_BYTES = 900 * 1024
 ALLOWED_PHOTO_FORMATS = {'JPEG', 'PNG', 'WEBP'}
+
+# Reject uploads bigger than 20 MB before they are processed.
+app.config['MAX_CONTENT_LENGTH'] = 20 * 1024 * 1024
+
+
+@app.errorhandler(413)
+def upload_too_large(error):
+    flash('That photo is too large. Please upload a photo under 20 MB.')
+    if session.get('role') == 'admin':
+        return redirect(url_for('admin_dashboard') + '#work-photos')
+    return redirect(url_for('home'))
 
 # One entry per service page. The key is the page address: /services/<key>
 SERVICES = {
@@ -54,15 +108,17 @@ SERVICES = {
         'icon': 'spray',
         'tagline': 'Clean surfaces, inside and out.',
         'tags': 'Residential · Commercial',
-        'description': 'Driveways, siding, decks, patios, and more. We blast away dirt, '
-                       'mold, and grime so your property looks like new.',
+        'description': 'Driveways, siding, decks, patios, and more. '
+                       'We blast away dirt, mold, and grime so your '
+                       'property looks like new.',
     },
     'yard-clean-up': {
         'name': 'Yard Clean Up',
         'icon': 'leaf',
         'tagline': 'Yard cleanup and maintenance made easy.',
         'tags': 'Hedge Trimming · Garden Cleanups · Gutter Cleaning',
-        'description': 'From overgrown hedges to leaf-filled gutters, we get your yard back in shape.',
+        'description': 'From overgrown hedges to leaf-filled gutters, '
+                       'we get your yard back in shape.',
     },
     'junk-removal': {
         'name': 'Junk Removal',
@@ -77,275 +133,17 @@ SERVICES = {
         'icon': 'house',
         'tagline': 'Painting, cleaning, and maintenance to keep your home looking its best.',
         'tags': 'Carpet Shampooing · Steam Cleaning · Painting · Maintenance',
-        'description': 'Fresh paint, clean carpets, and the small fixes that make a home feel cared for.',
+        'description': 'Fresh paint, clean carpets, and the small fixes '
+                       'that make a home feel cared for.',
     },
 }
-SERVICE_NAMES = [service['name'] for service in SERVICES.values()]
 
-# Fields of a work request that the customer (and admin) may edit.
-CUSTOMER_EDITABLE_FIELDS = (
-    'FirstName', 'LastName', 'PhoneNumber', 'Email', 'Address',
-    'City', 'State', 'ZipCode', 'PreferredDate', 'Service', 'Description'
-)
-# Once a job is approved, these are agreed with the business and stay fixed.
-LOCKED_WHEN_APPROVED = ('Service', 'PreferredDate')
-CUSTOMER_STATUS_LABELS = {'Pending': 'Pending', 'Accepted': 'Approved', 'Denied': 'Denied'}
-
-
-# ==============================
-# SHARED HELPERS
-# ==============================
-
-def requires(role, message='You must be logged in as an admin.'):
-    """Route decorator: send anyone who isn't signed in with this role to the login page."""
-    def decorate(view):
-        @wraps(view)
-        def guarded(*args, **kwargs):
-            if session.get('role') != role or (role == 'customer' and not session.get('user_id')):
-                flash(message)
-                return redirect(url_for('login'))
-            return view(*args, **kwargs)
-        return guarded
-    return decorate
-
-
-def to_admin(anchor=''):
-    return redirect(url_for('admin_dashboard') + anchor)
-
-
-def to_requests(request_id=None):
-    """Back to My requests, with one request open if given."""
-    return redirect(url_for('customer_dashboard', selected=request_id))
-
-
-def first_problem(checks):
-    """The message of the first (failed, message) pair that failed, or None."""
-    return next((message for failed, message in checks if failed), None)
-
-
-def created_time(item):
-    created = item.get('CreatedAt')
-    return created.timestamp() if hasattr(created, 'timestamp') else 0
-
-
-def newest_first(items):
-    return sorted(items, key=created_time, reverse=True)
-
-
-def read_all(query, id_field):
-    """Every document of a query as a dict, with its ID saved under id_field."""
-    return [dict(document.to_dict() or {}, **{id_field: document.id}) for document in query.stream()]
-
-
-def as_date(value):
-    if isinstance(value, datetime):
-        return value.date()
-    if isinstance(value, date):
-        return value
-    try:
-        return date.fromisoformat(str(value))
-    except (TypeError, ValueError):
-        return None
-
-
-def parse_amount_to_cents(text):
-    """Turn '1,234.5' or '$12' into cents. Returns None if it is not a valid amount."""
-    cleaned = (text or '').strip().replace('$', '').replace(',', '')
-    if not AMOUNT_PATTERN.match(cleaned):
-        return None
-    dollars, _, cents = cleaned.partition('.')
-    total = int(dollars) * 100 + int((cents + '00')[:2])
-    return total if 0 < total <= MAX_AMOUNT_CENTS else None
-
-
-def format_cents(cents):
-    return '${:,.2f}'.format((cents or 0) / 100)
-
-
-def friendly_date(value):
-    """'2026-12-12' -> 'Sat, Dec 12' (adds the year when it isn't this year)."""
-    day = as_date(value)
-    if day is None:
-        return value or ''
-    label = day.strftime('%a, %b ') + str(day.day)
-    return label if day.year == date.today().year else f'{label}, {day.year}'
-
-
-app.jinja_env.filters['money'] = format_cents
-app.jinja_env.filters['friendly_date'] = friendly_date
-# The business's phone numbers, as printed on its logo.
-app.jinja_env.globals['BUSINESS_PHONES'] = ('732-267-8812', '732-615-8559')
-
-
-def signed_in_customer():
-    """The signed-in customer's account, or None (signed out) if it no longer exists."""
-    document = CUSTOMERS.document(str(session['user_id'])).get()
-    if not document.exists:
-        session.clear()
-        flash('Customer account not found.')
-        return None
-    return dict(document.to_dict() or {}, CustomerID=document.id)
-
-
-def own_request(request_id, user_id):
-    """(reference, data) for the customer's own request, or (None, None).
-    Someone else's request looks exactly like a missing one."""
-    request_ref = WORK_REQUESTS.document(request_id)
-    document = request_ref.get()
-    work_request = (document.to_dict() or {}) if document.exists else None
-    if work_request is None or str(work_request.get('CustomerID')) != str(user_id):
-        return None, None
-    return request_ref, work_request
-
-
-# ==============================
-# REQUEST STATUS RULES
-# ==============================
-
-def date_has_passed(work_request):
-    preferred = as_date(work_request.get('PreferredDate'))
-    return preferred is not None and preferred < date.today()
-
-
-def is_request_completed(work_request):
-    """Accepted jobs count as completed when marked so, or the day after their date."""
-    return work_request.get('Status') == 'Accepted' and (
-        bool(work_request.get('ManuallyCompleted')) or date_has_passed(work_request))
-
-
-def is_request_overdue(work_request):
-    """Pending requests become denied the day after their preferred date."""
-    return work_request.get('Status', 'Pending') == 'Pending' and date_has_passed(work_request)
-
-
-def mark_overdue_request_denied(request_ref, work_request):
-    if not is_request_overdue(work_request):
-        return False
-    request_ref.update({'Status': 'Denied'})
-    work_request['Status'] = 'Denied'
-    if not send_request_status_email(work_request, 'Denied'):
-        app.logger.error('Could not send overdue request denial email for %s.', request_ref.id)
-    return True
-
-
-# ==============================
-# PUBLIC PAGES, SIGN IN AND REGISTER
-# ==============================
-
-@app.route('/')
-def home():
-    return render_template('home.html')
-
-
-def find_customer_by_email(email):
-    for document in CUSTOMERS.where('Email', '==', email).limit(1).stream():
-        return dict(document.to_dict() or {}, CustomerID=document.id)
-    return None
-
-
-def firebase_admin_authenticated(email, password):
-    """True if the email and password match a document in the Admin collection."""
-    try:
-        for document in db.collection('Admin').where('Email', '==', email).limit(1).stream():
-            stored = (document.to_dict() or {}).get('Password', '')
-            if not isinstance(stored, str):
-                return False
-            if stored.startswith(('scrypt:', 'pbkdf2:')):
-                return check_password_hash(stored, password)
-            return bool(stored) and hmac.compare_digest(stored.encode(), password.encode())
-        return False
-    except GoogleAPICallError as error:
-        raise RuntimeError('Unable to check Firestore admin credentials.') from error
-
-
-def start_customer_session(customer_id, first_name, last_name):
-    session.clear()
-    session.update(user_id=customer_id, role='customer', first_name=first_name, last_name=last_name)
-
-
-@app.route('/login', methods=['GET', 'POST'])
-def login():
-    if request.method == 'POST':
-        session.clear()
-        email = (request.form.get('email') or '').strip().lower()
-        password = request.form.get('password') or ''
-
-        admin_unavailable = False
-        try:
-            if firebase_admin_authenticated(email, password):
-                session.update(role='admin', first_name='Admin')
-                return redirect(url_for('admin_dashboard'))
-        except RuntimeError:
-            app.logger.exception('Firebase admin login failed.')
-            admin_unavailable = True
-
-        customer = find_customer_by_email(email)
-        if customer and check_password_hash(customer.get('Password', ''), password):
-            start_customer_session(customer['CustomerID'], customer['FirstName'], customer['LastName'])
-            return redirect(url_for('customer_dashboard'))
-
-        if admin_unavailable:
-            flash('Admin sign-in is temporarily unavailable.')
-            return render_template('login.html'), 503
-        flash('Incorrect email or password.')
-
-    return render_template('login.html')
-
-
-@app.route('/register', methods=['GET', 'POST'])
-def register():
-    if request.method == 'GET':
-        return render_template('register.html')
-
-    first_name = (request.form.get('first') or '').strip()
-    last_name = (request.form.get('last') or '').strip()
-    email = (request.form.get('email') or '').strip().lower()
-    password = request.form.get('password') or ''
-
-    error = first_problem([
-        (not first_name or not last_name, 'First and last name are required.'),
-        (len(first_name) > 25 or len(last_name) > 25, 'Names must be 25 characters or fewer.'),
-        (not EMAIL_PATTERN.fullmatch(email), 'Please enter a valid email address.'),
-        (len(email) > 50, 'Email must be 50 characters or fewer.'),
-        (len(password) < 12, 'Password must be at least 12 characters long.'),
-        (len(password) > 128, 'Password must be 128 characters or fewer.'),
-        (password != (request.form.get('confirm_password') or ''), 'Passwords do not match.'),
-    ])
-    if error:
-        return render_template('register.html', error=error)
-
-    # The document ID comes from the email, so one email can only register once.
-    customer_id = hashlib.sha256(email.encode('utf-8')).hexdigest()
-    try:
-        CUSTOMERS.document(customer_id).create({
-            'CustomerID': customer_id, 'FirstName': first_name, 'LastName': last_name,
-            'Email': email, 'Password': generate_password_hash(password),
-            'PhoneNumber': None, 'Address': None, 'City': None, 'State': None, 'ZipCode': None,
-        })
-    except AlreadyExists:
-        return render_template('register.html', error='An account with that email already exists.')
-    except Exception:
-        app.logger.exception('Firestore registration failed.')
-        return render_template(
-            'register.html', error='Registration is temporarily unavailable. Please try again.'), 503
-
-    start_customer_session(customer_id, first_name, last_name)
-    return redirect(url_for('customer_dashboard'))
-
-
-@app.route('/logout', methods=['POST'])
-def logout():
-    session.clear()
-    flash('You have been signed out.', 'success')
-    return redirect(url_for('home'))
-
-
-# ==============================
-# SERVICE PAGES AND WORK PHOTOS
-# ==============================
 
 def shrink_photo(uploaded_file):
-    """Resize an upload to a JPEG that fits in Firestore. None if it isn't a supported image."""
+    """Resize an uploaded photo to a web-friendly JPEG that fits in Firestore.
+
+    Returns the JPEG bytes, or None if the file is not a supported image.
+    """
     try:
         image = Image.open(uploaded_file.stream)
         if image.format not in ALLOWED_PHOTO_FORMATS:
@@ -370,365 +168,755 @@ def shrink_photo(uploaded_file):
             image.save(buffer, 'JPEG', quality=quality, optimize=True)
             if buffer.tell() <= MAX_PHOTO_BYTES:
                 return buffer.getvalue()
+
     return None
 
 
 def load_service_photos(service_name=None):
-    """Photo info (without the image data), newest first."""
-    query = SERVICE_PHOTOS.where('Service', '==', service_name) if service_name else SERVICE_PHOTOS
-    return newest_first(read_all(query.select(['Service', 'Caption', 'CreatedAt']), 'PhotoID'))
+    """Return photo info (without the image data), newest first."""
+    query = SERVICE_PHOTOS
+    if service_name:
+        query = query.where('Service', '==', service_name)
+
+    photos = []
+    for document in query.select(['Service', 'Caption', 'CreatedAt']).stream():
+        photo = document.to_dict() or {}
+        photo['PhotoID'] = document.id
+        photos.append(photo)
+
+    photos.sort(
+        key=lambda item: (
+            item['CreatedAt'].timestamp()
+            if hasattr(item.get('CreatedAt'), 'timestamp')
+            else 0
+        ),
+        reverse=True
+    )
+    return photos
 
 
+# SERVICE PAGE (photos of past work + request form)
 @app.route('/services/<slug>')
 def service_page(slug):
-    service = SERVICES.get(slug) or abort(404)
+    service = SERVICES.get(slug)
+    if not service:
+        abort(404)
+
     try:
         photos = load_service_photos(service['name'])
     except Exception:
         app.logger.exception('Loading service photos failed.')
         photos = []
 
-    # Fill in the request form for signed-in customers.
+    # Pre-fill the request form for logged-in customers.
     customer = None
-    if session.get('role') == 'customer' and session.get('user_id'):
+    user_id = session.get('user_id')
+    if user_id and session.get('role') == 'customer':
         try:
-            document = CUSTOMERS.document(str(session['user_id'])).get()
-            customer = document.to_dict() if document.exists else None
+            customer_document = CUSTOMERS.document(str(user_id)).get()
+            if customer_document.exists:
+                customer = customer_document.to_dict()
         except Exception:
             app.logger.exception('Loading customer for service page failed.')
 
-    return render_template('service.html', slug=slug, service=service, photos=photos, customer=customer)
+    return render_template(
+        'service.html',
+        slug=slug,
+        service=service,
+        photos=photos,
+        customer=customer
+    )
 
 
+# SHOW ONE PHOTO
 @app.route('/photos/<photo_id>')
 def service_photo(photo_id):
     document = SERVICE_PHOTOS.document(photo_id).get()
-    image_data = (document.to_dict() or {}).get('Image') if document.exists else None
+    if not document.exists:
+        abort(404)
+
+    image_data = (document.to_dict() or {}).get('Image')
     if not image_data:
         abort(404)
+
     response = Response(bytes(image_data), mimetype='image/jpeg')
     response.headers['Cache-Control'] = 'public, max-age=86400'
     return response
 
 
-@app.errorhandler(413)
-def upload_too_large(error):
-    flash('That photo is too large. Please upload a photo under 20 MB.')
-    return to_admin('#work-photos') if session.get('role') == 'admin' else redirect(url_for('home'))
-
-
+# ADMIN: UPLOAD A PHOTO
 @app.route('/admin/photos/upload', methods=['POST'])
-@requires('admin')
 def upload_service_photo():
+    if session.get('role') != 'admin':
+        flash('You must be logged in as an admin.')
+        return redirect(url_for('login'))
+
     service_name = request.form.get('Service', '').strip()
+    caption = request.form.get('Caption', '').strip()[:120]
     uploaded_file = request.files.get('Photo')
 
-    if service_name not in SERVICE_NAMES:
+    valid_names = [service['name'] for service in SERVICES.values()]
+    if service_name not in valid_names:
         flash('Please choose which service the photo is for.')
-    elif not uploaded_file or not uploaded_file.filename:
+        return redirect(url_for('admin_dashboard') + '#work-photos')
+
+    if not uploaded_file or not uploaded_file.filename:
         flash('Please choose a photo to upload.')
-    elif (image_data := shrink_photo(uploaded_file)) is None:
+        return redirect(url_for('admin_dashboard') + '#work-photos')
+
+    image_data = shrink_photo(uploaded_file)
+    if image_data is None:
         flash('That file could not be used. Please upload a JPG, PNG, or WEBP photo.')
-    else:
-        try:
-            SERVICE_PHOTOS.add({
-                'Service': service_name,
-                'Caption': request.form.get('Caption', '').strip()[:120],
-                'Image': image_data,
-                'CreatedAt': firestore.SERVER_TIMESTAMP,
-            })
-            flash(f'Photo added to {service_name}.')
-        except Exception:
-            app.logger.exception('Photo upload failed.')
-            flash('Unable to upload the photo. Please try again.')
-    return to_admin('#work-photos')
+        return redirect(url_for('admin_dashboard') + '#work-photos')
+
+    try:
+        SERVICE_PHOTOS.add({
+            'Service': service_name,
+            'Caption': caption,
+            'Image': image_data,
+            'CreatedAt': firestore.SERVER_TIMESTAMP
+        })
+        flash(f'Photo added to {service_name}.')
+    except Exception:
+        app.logger.exception('Photo upload failed.')
+        flash('Unable to upload the photo. Please try again.')
+
+    return redirect(url_for('admin_dashboard') + '#work-photos')
 
 
+# ADMIN: DELETE A PHOTO
 @app.route('/admin/photos/<photo_id>/delete', methods=['POST'])
-@requires('admin')
 def delete_service_photo(photo_id):
+    if session.get('role') != 'admin':
+        flash('You must be logged in as an admin.')
+        return redirect(url_for('login'))
+
     try:
         SERVICE_PHOTOS.document(photo_id).delete()
         flash('Photo deleted.')
     except Exception:
         app.logger.exception('Photo delete failed.')
         flash('Unable to delete the photo. Please try again.')
-    return to_admin('#work-photos')
+
+    return redirect(url_for('admin_dashboard') + '#work-photos')
 
 
 # ==============================
 # BUSINESS EXPENSES (admin only)
 # ==============================
+
 # Amounts are stored in whole cents so totals always add up exactly.
+EXPENSES = db.collection('Expenses')
+MAX_EXPENSE_CENTS = 100_000_000  # $1,000,000 per entry
+EXPENSE_AMOUNT_PATTERN = re.compile(r'^\d+(\.\d{1,2})?$')
+
+
+def parse_amount_to_cents(text):
+    """Turn '1,234.5' or '$12' into cents. Returns None if it is not a valid amount."""
+    cleaned = (text or '').strip().replace('$', '').replace(',', '')
+    if not EXPENSE_AMOUNT_PATTERN.match(cleaned):
+        return None
+    dollars, _, cents = cleaned.partition('.')
+    total = int(dollars) * 100 + int((cents + '00')[:2])
+    if total <= 0 or total > MAX_EXPENSE_CENTS:
+        return None
+    return total
+
+
+def format_cents(cents):
+    return '${:,.2f}'.format((cents or 0) / 100)
+
+
+app.jinja_env.filters['money'] = format_cents
+
+
+def friendly_date(value):
+    """'2026-12-12' -> 'Sat, Dec 12' (adds the year when it isn't this year)."""
+    if isinstance(value, datetime):
+        value = value.date()
+    try:
+        day = date.fromisoformat(str(value))
+    except ValueError:
+        return value or ''
+    label = day.strftime('%a, %b ') + str(day.day)
+    if day.year != date.today().year:
+        label += f', {day.year}'
+    return label
+
+
+app.jinja_env.filters['friendly_date'] = friendly_date
+
+# The business's phone numbers, as printed on its logo.
+app.jinja_env.globals['BUSINESS_PHONES'] = ('732-267-8812', '732-615-8559')
+
 
 def load_expenses():
-    """Every expense, newest date first."""
-    expenses = [expense for expense in read_all(EXPENSES, 'ExpenseID')
-                if isinstance(expense.get('AmountCents'), int)]
-    for expense in expenses:
+    """Return every expense, newest date first."""
+    expenses = []
+    for document in EXPENSES.stream():
+        expense = document.to_dict() or {}
+        expense['ExpenseID'] = document.id
+        if not isinstance(expense.get('AmountCents'), int):
+            continue
         expense['Date'] = str(expense.get('Date', ''))
-    return sorted(expenses, key=lambda item: (item['Date'], created_time(item)), reverse=True)
+        expenses.append(expense)
+
+    expenses.sort(
+        key=lambda item: (
+            item['Date'],
+            item['CreatedAt'].timestamp()
+            if hasattr(item.get('CreatedAt'), 'timestamp') else 0
+        ),
+        reverse=True
+    )
+    return expenses
 
 
 def summarize_expenses(expenses, today=None):
     """Totals for this month, this year, all time, and each month that has expenses."""
     today = today or date.today()
-    this_month, this_year = today.strftime('%Y-%m'), today.strftime('%Y')
-    summary = {'month': 0, 'year': 0, 'all_time': 0, 'by_month': [],
-               'month_label': today.strftime('%B %Y'), 'year_label': this_year}
+    this_month = today.strftime('%Y-%m')
+    this_year = today.strftime('%Y')
+
+    summary = {'month': 0, 'year': 0, 'all_time': 0, 'by_month': []}
     by_month = {}
 
     for expense in expenses:
-        cents, month_key = expense['AmountCents'], expense['Date'][:7]
+        cents = expense['AmountCents']
+        month_key = expense['Date'][:7]
         summary['all_time'] += cents
-        summary['year'] += cents if expense['Date'][:4] == this_year else 0
-        summary['month'] += cents if month_key == this_month else 0
+        if expense['Date'][:4] == this_year:
+            summary['year'] += cents
+        if month_key == this_month:
+            summary['month'] += cents
         if len(month_key) == 7:
             totals = by_month.setdefault(month_key, {'total': 0, 'count': 0})
             totals['total'] += cents
             totals['count'] += 1
 
-    summary['by_month'] = [
-        dict(by_month[key], label=datetime.strptime(key, '%Y-%m').strftime('%B %Y'))
-        for key in sorted(by_month, reverse=True)
-    ]
+    for month_key in sorted(by_month, reverse=True):
+        summary['by_month'].append({
+            'label': datetime.strptime(month_key, '%Y-%m').strftime('%B %Y'),
+            'total': by_month[month_key]['total'],
+            'count': by_month[month_key]['count'],
+        })
+
+    summary['month_label'] = today.strftime('%B %Y')
+    summary['year_label'] = this_year
     return summary
 
 
+# ADMIN: ADD AN EXPENSE
 @app.route('/admin/expenses/add', methods=['POST'])
-@requires('admin')
 def add_expense():
+    if session.get('role') != 'admin':
+        flash('You must be logged in as an admin.')
+        return redirect(url_for('login'))
+
+    back = url_for('admin_dashboard') + '#expenses'
     amount_cents = parse_amount_to_cents(request.form.get('Amount'))
     description = request.form.get('Description', '').strip()[:200]
-    try:
-        expense_date = datetime.strptime(request.form.get('Date', '').strip(), '%Y-%m-%d').date()
-    except ValueError:
-        expense_date = None
+    expense_date = request.form.get('Date', '').strip()
 
-    problem = first_problem([
-        (amount_cents is None, 'Please enter a valid amount, like 45.99.'),
-        (not description, 'Please describe what the expense was for.'),
-        (expense_date is None, 'Please choose a valid date.'),
-        (expense_date is not None and expense_date > date.today(), 'The expense date cannot be in the future.'),
-    ])
-    if problem:
-        flash(problem)
-        return to_admin('#expenses')
+    if amount_cents is None:
+        flash('Please enter a valid amount, like 45.99.')
+        return redirect(back)
+
+    if not description:
+        flash('Please describe what the expense was for.')
+        return redirect(back)
+
+    try:
+        parsed_date = datetime.strptime(expense_date, '%Y-%m-%d').date()
+    except ValueError:
+        flash('Please choose a valid date.')
+        return redirect(back)
+
+    if parsed_date > date.today():
+        flash('The expense date cannot be in the future.')
+        return redirect(back)
 
     try:
         EXPENSES.add({
             'AmountCents': amount_cents,
             'Description': description,
-            'Date': expense_date.isoformat(),
+            'Date': parsed_date.isoformat(),
             'CreatedAt': firestore.SERVER_TIMESTAMP,
         })
         flash(f'Expense of {format_cents(amount_cents)} added.')
     except Exception:
         app.logger.exception('Adding expense failed.')
         flash('Unable to save the expense. Please try again.')
-    return to_admin('#expenses')
+
+    return redirect(back)
 
 
+# ADMIN: DELETE AN EXPENSE
 @app.route('/admin/expenses/<expense_id>/delete', methods=['POST'])
-@requires('admin')
 def delete_expense(expense_id):
+    if session.get('role') != 'admin':
+        flash('You must be logged in as an admin.')
+        return redirect(url_for('login'))
+
     try:
         EXPENSES.document(expense_id).delete()
         flash('Expense deleted.')
     except Exception:
         app.logger.exception('Deleting expense failed.')
         flash('Unable to delete the expense. Please try again.')
-    return to_admin('#expenses')
+
+    return redirect(url_for('admin_dashboard') + '#expenses')
 
 
-# ==============================
-# ADMIN: WORK REQUESTS
-# ==============================
+# LOGIN
+@app.route('/login', methods=['GET', 'POST'])
+def login():
 
-def admin_status(work_request):
-    if is_request_completed(work_request):
-        return 'Completed'
-    status = work_request.get('Status', 'Pending')
-    return 'Awaiting Review' if status == 'Pending' else status
+    if request.method == 'POST':
 
+        session.clear()
+        email = (request.form.get('email') or '').strip().lower()
+        password = request.form.get('password') or ''
 
-def load_or_log(load, fallback, what):
-    """load(), or fallback (logged) if Firestore fails."""
-    try:
-        return load()
-    except Exception:
-        app.logger.exception('Loading %s failed.', what)
-        return fallback
+        firebase_admin_unavailable = False
+        try:
+            is_admin = firebase_admin_authenticated(email, password)
+        except RuntimeError:
+            app.logger.exception("Firebase admin login failed.")
+            firebase_admin_unavailable = True
+        else:
+            if is_admin:
+                session.clear()
+                session['role'] = 'admin'
+                session['first_name'] = 'Admin'
+                return redirect(url_for('admin_dashboard'))
 
+        # Find customer in Firestore
+        customer = find_customer_by_email(email)
 
-@app.route('/admin_dashboard')
-@requires('admin', 'Please log in with an admin account to view that page.')
+        # Check if customer exists and password matches
+        if customer and check_password_hash(
+            customer.get('Password', ''),
+            password
+        ):
+
+            # Save customer information in session
+            session.clear()
+            session['user_id'] = customer['CustomerID']
+            session['role'] = 'customer'
+            session['first_name'] = customer['FirstName']
+            session['last_name'] = customer['LastName']
+
+            return redirect(url_for('customer_dashboard'))
+
+        if firebase_admin_unavailable:
+            flash('Admin sign-in is temporarily unavailable.')
+            return render_template('login.html'), 503
+
+        flash('Incorrect email or password.')
+
+    return render_template('login.html')
+
+# REGISTER
+@app.route('/register', methods=['GET', 'POST'])
+def register():
+
+    if request.method == 'POST':
+
+        first_name = (request.form.get('first') or '').strip()
+        last_name = (request.form.get('last') or '').strip()
+        email = (request.form.get('email') or '').strip().lower()
+        password = request.form.get('password') or ''
+        confirm_password = request.form.get('confirm_password') or ''
+
+        # VALIDATION
+
+        if not first_name or not last_name:
+            return render_template(
+                'register.html',
+                error='First and last name are required.'
+            )
+
+        if len(first_name) > 25 or len(last_name) > 25:
+            return render_template(
+                'register.html',
+                error='Names must be 25 characters or fewer.'
+            )
+
+        if not EMAIL_PATTERN.fullmatch(email):
+            return render_template(
+                'register.html',
+                error='Please enter a valid email address.'
+            )
+
+        if len(email) > 50:
+            return render_template(
+                'register.html',
+                error='Email must be 50 characters or fewer.'
+            )
+
+        if len(password) < 12:
+            return render_template(
+                'register.html',
+                error='Password must be at least 12 characters long.'
+            )
+
+        if len(password) > 128:
+            return render_template(
+                'register.html',
+                error='Password must be 128 characters or fewer.'
+            )
+
+        if password != confirm_password:
+            return render_template(
+                'register.html',
+                error='Passwords do not match.'
+            )
+
+        # Create a consistent document ID from the email.
+        # This helps prevent duplicate registrations.
+
+        customer_id = hashlib.sha256(
+            email.encode('utf-8')
+        ).hexdigest()
+
+        customer_ref = CUSTOMERS.document(customer_id)
+
+        # CUSTOMER DATA
+
+        customer_data = {
+            'CustomerID': customer_id,
+            'FirstName': first_name,
+            'LastName': last_name,
+            'Email': email,
+            'Password': generate_password_hash(password),
+            'PhoneNumber': None,
+            'Address': None,
+            'City': None,
+            'State': None,
+            'ZipCode': None
+        }
+
+        try:
+
+            # Create fails if the document ID already exists.
+            customer_ref.create(customer_data)
+
+        except AlreadyExists:
+
+            return render_template(
+                'register.html',
+                error='An account with that email already exists.'
+            )
+
+        except Exception:
+
+            app.logger.exception("Firestore registration failed.")
+
+            return render_template(
+                'register.html',
+                error='Registration is temporarily unavailable. Please try again.'
+            ), 503
+
+        # SAVE SESSION
+
+        session.clear()
+        session['user_id'] = customer_id
+        session['role'] = 'customer'
+        session['first_name'] = first_name
+        session['last_name'] = last_name
+
+        return redirect(url_for('customer_dashboard'))
+
+    return render_template('register.html')
+
+# ADMIN DASHBOARD
+@app.route('/admin_dashboard', methods=['GET', 'POST'])
 def admin_dashboard():
-    page = dict(today=date.today().isoformat(), services=SERVICES)
-    try:
-        requests = read_all(WORK_REQUESTS, 'RequestID')
-        for work_request in requests:
-            mark_overdue_request_denied(WORK_REQUESTS.document(work_request['RequestID']), work_request)
-            work_request['DisplayStatus'] = admin_status(work_request)
-        complaints = newest_first(read_all(COMPLAINTS, 'ComplaintID'))
-    except Exception:
-        app.logger.exception('Firestore admin dashboard query failed.')
-        return render_template(
-            'admin_dashboard.html', requests=[], complaints=[], photos=[], expenses=[],
-            expense_summary=summarize_expenses([]),
-            error='Unable to load work requests. Please try again later.', **page), 503
+    if session.get('role') != 'admin':
+        flash('Please log in with an admin account to view that page.')
+        return redirect(url_for('login'))
 
-    expenses = load_or_log(load_expenses, None, 'expenses')
+    try:
+        work_requests = db.collection('WorkRequests').stream()
+
+        requests = []
+
+        for document in work_requests:
+            work_request = document.to_dict() or {}
+
+            work_request['RequestID'] = document.id
+
+            status = work_request.get('Status', 'Pending')
+
+            if status == 'Pending':
+                work_request['DisplayStatus'] = 'Awaiting Review'
+            else:
+                work_request['DisplayStatus'] = status
+
+            requests.append(work_request)
+
+        # Newest requests first.
+        requests.sort(
+            key=lambda item: (
+                item['CreatedAt'].timestamp()
+                if hasattr(item.get('CreatedAt'), 'timestamp')
+                else 0
+            ),
+            reverse=True
+        )
+
+    except Exception:
+        app.logger.exception("Firestore admin dashboard query failed.")
+
+        return render_template(
+            'admin_dashboard.html',
+            requests=[],
+            photos=[],
+            expenses=[],
+            expense_summary=summarize_expenses([]),
+            today=date.today().isoformat(),
+            services=SERVICES,
+            error='Unable to load work requests. Please try again later.'
+        ), 503
+    try:
+        photos = load_service_photos()
+    except Exception:
+        app.logger.exception("Loading work photos failed.")
+        photos = []
+    try:
+        expenses = load_expenses()
+        expense_error = None
+    except Exception:
+        app.logger.exception("Loading expenses failed.")
+        expenses = []
+        expense_error = 'Unable to load expenses right now.'
     return render_template(
         'admin_dashboard.html',
-        requests=newest_first(requests),
-        complaints=complaints,
-        photos=load_or_log(load_service_photos, [], 'work photos'),
-        expenses=expenses or [],
-        expense_summary=summarize_expenses(expenses or []),
-        expense_error=None if expenses is not None else 'Unable to load expenses right now.',
-        **page)
+        requests=requests,
+        photos=photos,
+        expenses=expenses,
+        expense_summary=summarize_expenses(expenses),
+        expense_error=expense_error,
+        today=date.today().isoformat(),
+        services=SERVICES
+    )
 
 
+# UPDATE A WORK REQUEST
 @app.route('/admin/request/<request_id>/update', methods=['POST'])
-@requires('admin')
 def update_work_request(request_id):
-    updated_data = {field: request.form.get(field, '').strip() for field in CUSTOMER_EDITABLE_FIELDS}
+    if session.get('role') != 'admin':
+        flash('You must be logged in as an admin.')
+        return redirect(url_for('login'))
+
+    request_ref = db.collection('WorkRequests').document(request_id)
+
+    # Only allow these fields to be edited.
+    editable_fields = [
+        'FirstName',
+        'LastName',
+        'PhoneNumber',
+        'Email',
+        'Address',
+        'City',
+        'State',
+        'ZipCode',
+        'PreferredDate',
+        'Service',
+        'Description'
+    ]
+
+    updated_data = {}
+
+    for field in editable_fields:
+        updated_data[field] = (
+            request.form.get(field, '').strip()
+        )
+
+    # Basic validation.
+    if not updated_data['FirstName'] or not updated_data['LastName']:
+        flash('Customer first and last names are required.')
+        return redirect(url_for('admin_dashboard'))
+
+    if not EMAIL_PATTERN.fullmatch(updated_data['Email']):
+        flash('Please enter a valid email address.')
+        return redirect(url_for('admin_dashboard'))
+
+    if not re.fullmatch(r'[A-Z]{2}', updated_data['State'].upper()):
+        flash('State must be a two-letter abbreviation.')
+        return redirect(url_for('admin_dashboard'))
+
+    if not re.fullmatch(r'\d{5}', updated_data['ZipCode']):
+        flash('ZIP code must contain exactly 5 digits.')
+        return redirect(url_for('admin_dashboard'))
+
+    if updated_data['Service'] not in [
+        'Powerwashing',
+        'Yard Clean Up',
+        'Junk Removal',
+        'Home Improvement'
+    ]:
+        flash('Please select a valid service.')
+        return redirect(url_for('admin_dashboard'))
+
     updated_data['State'] = updated_data['State'].upper()
 
-    problem = first_problem([
-        (not updated_data['FirstName'] or not updated_data['LastName'],
-         'Customer first and last names are required.'),
-        (not EMAIL_PATTERN.fullmatch(updated_data['Email']), 'Please enter a valid email address.'),
-        (not re.fullmatch(r'[A-Z]{2}', updated_data['State']), 'State must be a two-letter abbreviation.'),
-        (not re.fullmatch(r'\d{5}', updated_data['ZipCode']), 'ZIP code must contain exactly 5 digits.'),
-        (updated_data['Service'] not in SERVICE_NAMES, 'Please select a valid service.'),
-    ])
-    if problem:
-        flash(problem)
-        return to_admin()
-
     try:
-        document = WORK_REQUESTS.document(request_id).get()
-        work_request = (document.to_dict() or {}) if document.exists else None
-        if work_request is None:
+        document = request_ref.get()
+
+        if not document.exists:
             flash('Work request could not be found.')
-        elif work_request.get('Status') == 'Denied' or is_request_completed(work_request):
-            flash('Denied or completed work requests can no longer be edited.')
-        else:
-            WORK_REQUESTS.document(request_id).update(updated_data)
-            flash('Work request updated successfully.')
+            return redirect(url_for('admin_dashboard'))
+
+        request_ref.update(updated_data)
+
+        flash('Work request updated successfully.')
+
     except Exception:
         app.logger.exception('Work request update failed.')
         flash('Unable to update the work request.')
-    return to_admin()
+
+    return redirect(url_for('admin_dashboard'))
 
 
+
+# ACCEPT OR DENY A WORK REQUEST
 @app.route('/admin/request/<request_id>/status', methods=['POST'])
-@requires('admin')
 def update_work_request_status(request_id):
-    """Accept (with a price) or deny a request, and email the customer when it changes."""
-    new_status = request.form.get('status', '')
-    if new_status not in ('Accepted', 'Denied'):
-        flash('Invalid work request status.')
-        return to_admin()
 
+    if session.get('role') != 'admin':
+        flash('You must be logged in as an admin.')
+        return redirect(url_for('login'))
+
+    new_status = request.form.get('status', '')
+
+    if new_status not in ['Accepted', 'Denied']:
+        flash('Invalid work request status.')
+        return redirect(url_for('admin_dashboard'))
+
+    # Approving a job sets what the customer pays (online or in person).
     price_cents = None
     if new_status == 'Accepted':
         price_cents = parse_amount_to_cents(request.form.get('Price'))
         if price_cents is None or price_cents < MIN_ONLINE_PAYMENT_CENTS:
             flash('Enter the price for this job (at least $0.50) before accepting it.')
-            return to_admin()
+            return redirect(url_for('admin_dashboard'))
 
     try:
-        request_ref = WORK_REQUESTS.document(request_id)
+        request_ref = db.collection('WorkRequests').document(request_id)
+
         document = request_ref.get()
+
         if not document.exists:
             flash('Work request could not be found.')
-            return to_admin()
+            return redirect(url_for('admin_dashboard'))
 
         work_request = document.to_dict() or {}
         old_status = work_request.get('Status', 'Pending')
-        problem = first_problem([
-            (is_request_completed(work_request), 'Completed work requests can no longer be changed.'),
-            (old_status == 'Denied' and new_status == 'Accepted',
-             'Denied work requests cannot be accepted or assigned a price.'),
-        ])
-        if problem:
-            flash(problem)
-            return to_admin()
-        if mark_overdue_request_denied(request_ref, work_request):
-            flash('This request was past its preferred date and has been automatically denied.')
-            return to_admin()
+
+        if old_status != 'Pending':
+            flash('Only requests that are still pending can be accepted or denied.')
+            return redirect(url_for('admin_dashboard'))
+
         if work_request.get('PaymentStatus') == 'Paid':
             flash('This job has already been paid for, so its status can\'t change here.')
-            return to_admin()
+            return redirect(url_for('admin_dashboard'))
 
         changes = {'Status': new_status}
         if price_cents is not None:
-            changes.update(PriceCents=price_cents, PaymentStatus='Unpaid')
+            changes['PriceCents'] = price_cents
+            changes.setdefault('PaymentStatus', 'Unpaid')
             work_request['PriceCents'] = price_cents
+
+        # Update Firestore first.
         request_ref.update(changes)
+
         flash(f'Work request successfully marked as {new_status}.')
 
-        if old_status != new_status and not send_request_status_email(work_request, new_status):
-            flash('The request status was updated, but the customer notification email could not be sent.')
+        # Only send an email when the status actually changes.
+        if old_status != new_status:
+
+            email_sent = send_request_status_email(
+                work_request,
+                new_status
+            )
+
+            if not email_sent:
+                flash(
+                    'The request status was updated, but the customer notification email could not be sent.'
+                )
+
     except Exception:
         app.logger.exception('Work request status update failed.')
         flash('Unable to update work request status.')
-    return to_admin()
+
+    return redirect(url_for('admin_dashboard'))
 
 
-@app.route('/admin/request/<request_id>/complete', methods=['POST'])
-@requires('admin')
-def mark_work_request_completed(request_id):
-    try:
-        document = WORK_REQUESTS.document(request_id).get()
-        if not document.exists:
-            flash('Work request could not be found.')
-        elif (document.to_dict() or {}).get('Status') != 'Accepted':
-            flash('Only accepted work requests can be marked completed.')
-        else:
-            WORK_REQUESTS.document(request_id).update({'ManuallyCompleted': True})
-            flash('Work request marked as completed.')
-    except Exception:
-        app.logger.exception('Work request completion update failed.')
-        flash('Unable to mark the work request as completed.')
-    return to_admin()
+# CUSTOMER WORK REQUESTS
+# Restored from before commit 1a92529, which removed these routes by accident
+# while the templates still link to them.
 
+CUSTOMER_SERVICE_NAMES = [service['name'] for service in SERVICES.values()]
 
-# ==============================
-# CUSTOMER: MY REQUESTS
-# ==============================
+CUSTOMER_STATUS_LABELS = {
+    'Pending': 'Pending',
+    'Accepted': 'Approved',
+    'Completed': 'Completed',
+    'Denied': 'Denied',
+}
+
+# Fields a customer may change on their own request.
+CUSTOMER_EDITABLE_FIELDS = (
+    'FirstName', 'LastName', 'PhoneNumber', 'Email', 'Address',
+    'City', 'State', 'ZipCode', 'PreferredDate', 'Service', 'Description'
+)
+
+# Once a job is approved, these are agreed with the business and stay fixed.
+LOCKED_WHEN_APPROVED = ('Service', 'PreferredDate')
+
 
 def load_customer_requests(user_id):
-    """The customer's own work requests, newest first, with their display labels."""
-    customer_requests = read_all(WORK_REQUESTS.where('CustomerID', '==', str(user_id)), 'RequestID')
-    for work_request in customer_requests:
-        mark_overdue_request_denied(WORK_REQUESTS.document(work_request['RequestID']), work_request)
-        status = work_request['Status'] = work_request.get('Status', 'Pending')
-        completed = is_request_completed(work_request)
-        work_request['DashboardStatus'] = 'Completed' if completed else status
-        work_request['DisplayStatus'] = 'Completed' if completed else CUSTOMER_STATUS_LABELS.get(status, status)
+    """The customer's own work requests, newest first."""
+    documents = db.collection('WorkRequests').where(
+        'CustomerID', '==', str(user_id)
+    ).stream()
+
+    customer_requests = []
+    for document in documents:
+        work_request = document.to_dict() or {}
+        work_request['RequestID'] = document.id
+        work_request['Status'] = work_request.get('Status', 'Pending')
+        work_request['DisplayStatus'] = CUSTOMER_STATUS_LABELS.get(
+            work_request['Status'], work_request['Status']
+        )
 
         created_at = work_request.get('CreatedAt')
         if hasattr(created_at, 'strftime'):
             work_request['SubmittedDate'] = created_at.strftime('%b %d, %Y')
             work_request['SubmittedISO'] = created_at.date().isoformat()
         else:
-            work_request['SubmittedDate'] = work_request.get('SubmittedDate', 'Not available')
-    return newest_first(customer_requests)
+            work_request['SubmittedDate'] = work_request.get(
+                'SubmittedDate', 'Not available'
+            )
+        customer_requests.append(work_request)
 
-
-def load_customer_complaints(user_id):
-    """The customer's complaints, keyed by their work request ID."""
-    return {complaint.get('RequestID'): complaint
-            for complaint in read_all(COMPLAINTS.where('CustomerID', '==', str(user_id)), 'ComplaintID')}
+    customer_requests.sort(
+        key=lambda item: (
+            item['CreatedAt'].timestamp()
+            if hasattr(item.get('CreatedAt'), 'timestamp')
+            else 0
+        ),
+        reverse=True
+    )
+    return customer_requests
 
 
 def validate_customer_request(data, stored):
-    """{field: message} for every problem, so each shows next to its field."""
+    """Returns {field: message} for every problem, so each shows by its field."""
     errors = {}
+
     for field, label in (('FirstName', 'First name'), ('LastName', 'Last name')):
         if not data[field]:
             errors[field] = f'{label} is required.'
@@ -737,171 +925,162 @@ def validate_customer_request(data, stored):
 
     if not EMAIL_PATTERN.fullmatch(data['Email']) or len(data['Email']) > 50:
         errors['Email'] = 'Enter a valid email address of 50 characters or fewer.'
-    if data['PhoneNumber'] and len(re.sub(r'\D', '', data['PhoneNumber'])) not in (10, 11):
+
+    phone_digits = re.sub(r'\D', '', data['PhoneNumber'])
+    if data['PhoneNumber'] and len(phone_digits) not in (10, 11):
         errors['PhoneNumber'] = 'Enter a 10 or 11 digit phone number, or leave it blank.'
 
-    for field, label, limit in (('Address', 'Street address', 30), ('City', 'City', 25)):
-        if not data[field]:
-            errors[field] = f'{label} is required.'
-        elif len(data[field]) > limit:
-            errors[field] = f'{label} must be {limit} characters or fewer.'
+    if not data['Address']:
+        errors['Address'] = 'Street address is required.'
+    elif len(data['Address']) > 30:
+        errors['Address'] = 'Street address must be 30 characters or fewer.'
+
+    if not data['City']:
+        errors['City'] = 'City is required.'
+    elif len(data['City']) > 25:
+        errors['City'] = 'City must be 25 characters or fewer.'
 
     if not re.fullmatch(r'[A-Z]{2}', data['State']):
         errors['State'] = 'Use the two-letter state abbreviation, like NJ.'
+
     if not re.fullmatch(r'\d{5}', data['ZipCode']):
         errors['ZipCode'] = 'ZIP code must be exactly 5 digits.'
-    if data['Service'] not in SERVICE_NAMES:
+
+    if data['Service'] not in CUSTOMER_SERVICE_NAMES:
         errors['Service'] = 'Choose one of the listed services.'
+
     if not data['Description']:
         errors['Description'] = 'Tell us a little about the job.'
 
-    preferred = as_date(data['PreferredDate']) if data['PreferredDate'] else None
-    if preferred is None:
+    try:
+        preferred = date.fromisoformat(data['PreferredDate'])
+        # A date that is already on the request may be in the past by now;
+        # only a newly chosen date has to be today or later.
+        if data['PreferredDate'] != stored.get('PreferredDate') and preferred < date.today():
+            errors['PreferredDate'] = 'Choose today or a later date.'
+    except ValueError:
         errors['PreferredDate'] = 'Choose a preferred date.'
-    # A date already on the request may be in the past by now; only a new one must be today or later.
-    elif data['PreferredDate'] != stored.get('PreferredDate') and preferred < date.today():
-        errors['PreferredDate'] = 'Choose today or a later date.'
 
     if stored.get('Status') == 'Accepted':
         for field in LOCKED_WHEN_APPROVED:
             if data[field] != stored.get(field, ''):
                 errors[field] = 'This job is already approved. Call us to change it.'
+
     return errors
 
 
 def render_customer_dashboard(**extra):
     return render_template(
         'customer_dashboard.html',
-        services=SERVICE_NAMES,
+        services=CUSTOMER_SERVICE_NAMES,
         today=date.today().isoformat(),
         locked_fields=LOCKED_WHEN_APPROVED,
         online_payments=online_payments_ready(),
-        **extra)
+        **extra
+    )
 
 
 @app.route('/my-requests')
-@requires('customer', 'Please log in to view your work requests.')
 def customer_dashboard():
-    user_id = session['user_id']
+    user_id = session.get('user_id')
+    if session.get('role') != 'customer' or not user_id:
+        flash('Please log in to view your work requests.')
+        return redirect(url_for('login'))
+
     try:
         customer_requests = load_customer_requests(user_id)
-        customer_complaints = load_customer_complaints(user_id)
     except Exception:
         app.logger.exception('Loading customer work requests failed.')
         return render_customer_dashboard(
-            requests=[], complaints={},
-            error='Unable to load your work requests. Please try again later.'), 503
+            requests=[],
+            error='Unable to load your work requests. Please try again later.'
+        ), 503
 
     return render_customer_dashboard(
         requests=customer_requests,
-        complaints=customer_complaints,
-        selected_id=request.args.get('selected', ''))
+        selected_id=request.args.get('selected', '')
+    )
 
 
 @app.route('/my-requests/<request_id>/update', methods=['POST'])
-@requires('customer', 'Please log in to update your work request.')
 def update_customer_work_request(request_id):
-    user_id = session['user_id']
-    updated_data = {field: request.form.get(field, '').strip() for field in CUSTOMER_EDITABLE_FIELDS}
+    user_id = session.get('user_id')
+    if session.get('role') != 'customer' or not user_id:
+        flash('Please log in to update your work request.')
+        return redirect(url_for('login'))
+
+    updated_data = {
+        field: request.form.get(field, '').strip()
+        for field in CUSTOMER_EDITABLE_FIELDS
+    }
     updated_data['Email'] = updated_data['Email'].lower()
     updated_data['State'] = updated_data['State'].upper()
 
     try:
-        request_ref, work_request = own_request(request_id, user_id)
-        if work_request is None:
+        request_ref = db.collection('WorkRequests').document(request_id)
+        document = request_ref.get()
+        work_request = (document.to_dict() or {}) if document.exists else None
+
+        # Someone else's request looks exactly like a missing one.
+        if work_request is None or str(work_request.get('CustomerID')) != str(user_id):
             flash('That work request could not be found.')
-            return to_requests()
+            return redirect(url_for('customer_dashboard'))
 
-        work_request['Status'] = work_request.get('Status', 'Pending')
-        if work_request['Status'] not in ('Pending', 'Accepted'):
+        status = work_request.get('Status', 'Pending')
+        if status not in ('Pending', 'Accepted'):
             flash('This request can no longer be changed.')
-            return to_requests(request_id)
+            return redirect(url_for('customer_dashboard', selected=request_id))
 
+        work_request['Status'] = status
         errors = validate_customer_request(updated_data, work_request)
         if errors:
             # Show the form again with what they typed and each error by its field.
             return render_customer_dashboard(
                 requests=load_customer_requests(user_id),
-                complaints=load_customer_complaints(user_id),
                 selected_id=request_id,
                 edit_request_id=request_id,
                 edit_values=updated_data,
-                edit_errors=errors), 400
+                edit_errors=errors
+            ), 400
 
         request_ref.update(updated_data)
         flash('Your request has been updated.', 'success')
     except Exception:
         app.logger.exception('Customer work request update failed.')
         flash('Unable to update your work request. Please try again.')
-    return to_requests(request_id)
+
+    return redirect(url_for('customer_dashboard', selected=request_id))
 
 
 @app.route('/my-requests/<request_id>/withdraw', methods=['POST'])
-@requires('customer', 'Please log in to manage your work requests.')
 def withdraw_customer_work_request(request_id):
+    user_id = session.get('user_id')
+    if session.get('role') != 'customer' or not user_id:
+        flash('Please log in to manage your work requests.')
+        return redirect(url_for('login'))
+
     try:
-        request_ref, work_request = own_request(request_id, session['user_id'])
-        if work_request is None:
+        request_ref = db.collection('WorkRequests').document(request_id)
+        document = request_ref.get()
+        work_request = (document.to_dict() or {}) if document.exists else None
+
+        if work_request is None or str(work_request.get('CustomerID')) != str(user_id):
             flash('That work request could not be found.')
-            return to_requests()
+            return redirect(url_for('customer_dashboard'))
+
         # Once we've approved or denied a job, it stays on record.
         if work_request.get('Status', 'Pending') != 'Pending':
             flash('Only requests we haven\'t reviewed yet can be withdrawn. Call us about this one.')
-            return to_requests(request_id)
+            return redirect(url_for('customer_dashboard', selected=request_id))
+
         request_ref.delete()
         flash('Request withdrawn.', 'success')
     except Exception:
         app.logger.exception('Customer work request withdraw failed.')
         flash('Unable to withdraw your request. Please try again.')
-        return to_requests(request_id)
-    return to_requests()
+        return redirect(url_for('customer_dashboard', selected=request_id))
 
-
-@app.route('/my-requests/<request_id>/complaint', methods=['POST'])
-@requires('customer', 'Please log in to submit a complaint.')
-def submit_job_complaint(request_id):
-    user_id = session['user_id']
-    description = request.form.get('Complaint', '').strip()
-    if not 10 <= len(description) <= 2000:
-        flash('Please describe the issue in 10 to 2,000 characters.')
-        return to_requests(request_id)
-
-    try:
-        _, work_request = own_request(request_id, user_id)
-        if work_request is None:
-            flash('That completed job could not be found.')
-            return to_requests()
-        if not is_request_completed(work_request):
-            flash('You can submit a complaint after the job is completed.')
-            return to_requests(request_id)
-
-        complaint = {
-            'RequestID': request_id,
-            'CustomerID': str(user_id),
-            'CustomerName': f"{work_request.get('FirstName', '')} {work_request.get('LastName', '')}".strip(),
-            'CustomerEmail': work_request.get('Email', ''),
-            'CustomerPhone': work_request.get('PhoneNumber', ''),
-            'Service': work_request.get('Service', ''),
-            'Address': ', '.join(filter(None, (work_request.get(field, '')
-                                               for field in ('Address', 'City', 'State', 'ZipCode')))),
-            'Description': description,
-            'Status': 'Open',
-            'CreatedAt': firestore.SERVER_TIMESTAMP,
-        }
-        # One complaint per job: the document ID is the request ID.
-        COMPLAINTS.document(request_id).create(complaint)
-    except AlreadyExists:
-        flash('A complaint has already been submitted for this job.')
-        return to_requests(request_id)
-    except Exception:
-        app.logger.exception('Customer job complaint submission failed.')
-        flash('Unable to submit your complaint. Please try again.')
-        return to_requests(request_id)
-
-    flash('Your complaint has been submitted.', 'success')
-    if not send_new_complaint_email(complaint):
-        flash('Your complaint was saved, but the admin notification email could not be sent.')
-    return to_requests(request_id)
+    return redirect(url_for('customer_dashboard'))
 
 
 # ==============================
@@ -929,61 +1108,171 @@ def online_payments_ready():
     return STRIPE_SECRET_KEY.startswith(('sk_', 'rk_')) and '...' not in STRIPE_SECRET_KEY
 
 
+def load_own_request(request_id, user_id):
+    """(document reference, data) for the customer's own request, or (None, None)."""
+    request_ref = db.collection('WorkRequests').document(request_id)
+    document = request_ref.get()
+    work_request = (document.to_dict() or {}) if document.exists else None
+    if work_request is None or str(work_request.get('CustomerID')) != str(user_id):
+        return None, None
+    return request_ref, work_request
+
+
 def payment_problem(work_request):
     """Why this request can't be paid right now, or None if it can."""
-    return first_problem([
-        (work_request.get('Status') != 'Accepted', 'You can pay once we\'ve approved the job.'),
-        (work_request.get('PaymentStatus') == 'Paid', 'This job is already paid for. Thank you!'),
-        (not isinstance(work_request.get('PriceCents'), int),
-         'We haven\'t set a price for this job yet. Call us and we\'ll sort it out.'),
-    ])
+    if work_request.get('Status') != 'Completed':
+        return 'Payment will be available once the work has been completed.'
+    if work_request.get('PaymentStatus') == 'Paid':
+        return 'This job is already paid for. Thank you!'
+    if not isinstance(work_request.get('PriceCents'), int):
+        return 'We haven\'t set a price for this job yet. Call us and we\'ll sort it out.'
+    return None
+
+
+def send_receipt_if_ready(request_ref):
+    """Send one receipt only when the job is completed and payment is confirmed."""
+
+    transaction = db.transaction()
+
+    @firestore.transactional
+    def claim_receipt(transaction):
+        document = request_ref.get(transaction=transaction)
+        if not document.exists:
+            return 'not_ready', None
+
+        work_request = document.to_dict() or {}
+        if (
+            work_request.get('Status') != 'Completed'
+            or work_request.get('PaymentStatus') != 'Paid'
+        ):
+            return 'not_ready', None
+
+        receipt_status = work_request.get('ReceiptStatus', '')
+        if receipt_status == 'Sent':
+            return 'already_sent', work_request
+        if receipt_status == 'Sending':
+            return 'already_sending', work_request
+
+        transaction.update(request_ref, {
+            'ReceiptStatus': 'Sending',
+            'ReceiptAttemptAt': datetime.now(timezone.utc),
+        })
+        return 'claimed', work_request
+
+    try:
+        claim_status, work_request = claim_receipt(transaction)
+    except Exception:
+        app.logger.exception('Unable to claim payment receipt.')
+        return 'failed'
+
+    if claim_status != 'claimed':
+        return claim_status
+
+    receipt_id = request_ref.id
+    try:
+        email_sent = send_payment_receipt_email(work_request, receipt_id)
+        request_ref.update({
+            'ReceiptStatus': 'Sent' if email_sent else 'Failed',
+            'ReceiptSentAt': datetime.now(timezone.utc) if email_sent else None,
+        })
+        return 'sent' if email_sent else 'failed'
+    except Exception:
+        app.logger.exception('Sending payment receipt failed.')
+        try:
+            request_ref.update({'ReceiptStatus': 'Failed'})
+        except Exception:
+            app.logger.exception('Unable to update receipt status after email failure.')
+        return 'failed'
 
 
 def mark_request_paid(request_id, checkout_session):
-    """Record a finished Stripe Checkout payment. Safe to call more than once."""
+    """Record a completed Stripe payment, then send the receipt once eligible."""
+
     if checkout_session.get('payment_status') != 'paid':
         return False
-    if (checkout_session.get('metadata') or {}).get('request_id') != request_id:
+
+    metadata = checkout_session.get('metadata') or {}
+    if metadata.get('request_id') != request_id:
         return False
 
-    request_ref = WORK_REQUESTS.document(request_id)
+    request_ref = db.collection('WorkRequests').document(request_id)
     document = request_ref.get()
     if not document.exists:
         return False
-    if (document.to_dict() or {}).get('PaymentStatus') != 'Paid':
+
+    work_request = document.to_dict() or {}
+    if work_request.get('Status') != 'Completed':
+        app.logger.warning(
+            'Stripe payment for request %s cannot be recorded before job completion.',
+            request_id
+        )
+        return False
+
+    if work_request.get('PaymentStatus') == 'Paid':
+        send_receipt_if_ready(request_ref)
+        return True
+
+    expected_amount = work_request.get('PriceCents')
+    paid_amount = checkout_session.get('amount_total')
+    if not isinstance(expected_amount, int) or paid_amount != expected_amount:
+        app.logger.error(
+            'Stripe amount mismatch for request %s; payment was not recorded.',
+            request_id
+        )
+        return False
+
+    if work_request.get('PaymentStatus') != 'Paid':
         request_ref.update({
             'PaymentStatus': 'Paid',
             'PaymentMethod': 'Online',
-            'AmountPaidCents': checkout_session.get('amount_total'),
+            'AmountPaidCents': paid_amount,
             'PaidAt': datetime.now(timezone.utc),
             'StripeSessionID': checkout_session.get('id'),
             'StripePaymentIntent': checkout_session.get('payment_intent') or '',
         })
+
+    send_receipt_if_ready(request_ref)
     return True
 
 
+def customer_required():
+    user_id = session.get('user_id')
+    if session.get('role') != 'customer' or not user_id:
+        return None
+    return user_id
+
+
 @app.route('/my-requests/<request_id>/pay', methods=['POST'])
-@requires('customer', 'Please log in to pay for your job.')
 def pay_online(request_id):
-    user_id = session['user_id']
+    user_id = customer_required()
+    if not user_id:
+        flash('Please log in to pay for your job.')
+        return redirect(url_for('login'))
+
     try:
-        request_ref, work_request = own_request(request_id, user_id)
+        request_ref, work_request = load_own_request(request_id, user_id)
     except Exception:
         app.logger.exception('Loading work request for payment failed.')
         flash('We couldn\'t start your payment. Please try again.')
-        return to_requests(request_id)
+        return redirect(url_for('customer_dashboard', selected=request_id))
 
     if work_request is None:
         flash('That work request could not be found.')
-        return to_requests()
-    problem = payment_problem(work_request) or (
-        None if online_payments_ready()
-        else 'Online payment isn\'t set up yet. You can pay in person, or call us.')
+        return redirect(url_for('customer_dashboard'))
+
+    problem = payment_problem(work_request)
     if problem:
         flash(problem)
-        return to_requests(request_id)
+        return redirect(url_for('customer_dashboard', selected=request_id))
 
+    if not online_payments_ready():
+        flash('Online payment isn\'t set up yet. You can pay in person, or call us.')
+        return redirect(url_for('customer_dashboard', selected=request_id))
+
+    service_name = work_request.get('Service', 'Work request')
+    address = work_request.get('Address', '')
     return_url = url_for('payment_complete', request_id=request_id, _external=True)
+
     try:
         checkout = stripe.checkout.Session.create(
             mode='payment',
@@ -993,8 +1282,8 @@ def pay_online(request_id):
                     'currency': 'usd',
                     'unit_amount': work_request['PriceCents'],
                     'product_data': {
-                        'name': f"{work_request.get('Service', 'Work request')} - Universal Power Washing",
-                        'description': work_request.get('Address') or None,
+                        'name': f'{service_name} - Universal Power Washing',
+                        'description': address or None,
                     },
                 },
             }],
@@ -1010,29 +1299,45 @@ def pay_online(request_id):
     except Exception:
         app.logger.exception('Creating Stripe Checkout session failed.')
         flash('We couldn\'t start your payment. Please try again, or pay in person.')
-        return to_requests(request_id)
+        return redirect(url_for('customer_dashboard', selected=request_id))
 
     return redirect(checkout.url, code=303)
 
 
 @app.route('/my-requests/<request_id>/payment-complete')
-@requires('customer', 'Please log in to see your payment.')
 def payment_complete(request_id):
     """Where Stripe sends the customer back after paying."""
+    user_id = customer_required()
+    if not user_id:
+        flash('Please log in to see your payment.')
+        return redirect(url_for('login'))
+
+    session_id = request.args.get('session_id', '')
     try:
-        _, work_request = own_request(request_id, session['user_id'])
+        _, work_request = load_own_request(request_id, user_id)
         if work_request is None:
             flash('That work request could not be found.')
-            return to_requests()
-        if work_request.get('PaymentStatus') == 'Paid' or mark_request_paid(
-                request_id, stripe.checkout.Session.retrieve(request.args.get('session_id', '')).to_dict()):
+            return redirect(url_for('customer_dashboard'))
+
+        if work_request.get('PaymentStatus') == 'Paid':
+            receipt_result = send_receipt_if_ready(
+                db.collection('WorkRequests').document(request_id)
+            )
+            flash('Payment received. Thank you!', 'success')
+            if receipt_result == 'failed':
+                flash('Your payment is recorded, but the receipt email could not be sent yet.')
+            return redirect(url_for('customer_dashboard', selected=request_id))
+
+        checkout = stripe.checkout.Session.retrieve(session_id).to_dict()
+        if mark_request_paid(request_id, checkout):
             flash('Payment received. Thank you!', 'success')
         else:
             flash('Your payment hasn\'t gone through yet. If you were charged, it will show here shortly.')
     except Exception:
         app.logger.exception('Checking Stripe payment failed.')
         flash('We couldn\'t confirm your payment yet. If you were charged, it will show here shortly.')
-    return to_requests(request_id)
+
+    return redirect(url_for('customer_dashboard', selected=request_id))
 
 
 @app.route('/stripe/webhook', methods=['POST'])
@@ -1043,7 +1348,9 @@ def stripe_webhook():
 
     payload = request.get_data()
     try:
-        stripe.Webhook.construct_event(payload, request.headers.get('Stripe-Signature', ''), STRIPE_WEBHOOK_SECRET)
+        stripe.Webhook.construct_event(
+            payload, request.headers.get('Stripe-Signature', ''), STRIPE_WEBHOOK_SECRET
+        )
     except Exception:
         app.logger.warning('Rejected a Stripe webhook with a bad signature.')
         return 'Bad signature', 400
@@ -1054,21 +1361,29 @@ def stripe_webhook():
         request_id = (checkout.get('metadata') or {}).get('request_id')
         if request_id:
             try:
-                mark_request_paid(request_id, checkout)
+                payment_recorded = mark_request_paid(request_id, checkout)
+                if not payment_recorded and checkout.get('payment_status') == 'paid':
+                    return 'Job is not completed or payment details do not match', 500
             except Exception:
                 app.logger.exception('Recording Stripe payment failed.')
                 return 'Try again', 500
+
     return '', 200
 
 
 @app.route('/my-requests/<request_id>/pay-in-person', methods=['POST'])
-@requires('customer', 'Please log in to manage your work requests.')
 def choose_pay_in_person(request_id):
+    user_id = customer_required()
+    if not user_id:
+        flash('Please log in to manage your work requests.')
+        return redirect(url_for('login'))
+
     try:
-        request_ref, work_request = own_request(request_id, session['user_id'])
+        request_ref, work_request = load_own_request(request_id, user_id)
         if work_request is None:
             flash('That work request could not be found.')
-            return to_requests()
+            return redirect(url_for('customer_dashboard'))
+
         problem = payment_problem(work_request)
         if problem:
             flash(problem)
@@ -1078,191 +1393,473 @@ def choose_pay_in_person(request_id):
     except Exception:
         app.logger.exception('Choosing in-person payment failed.')
         flash('Unable to save your choice. Please try again.')
-    return to_requests(request_id)
+
+    return redirect(url_for('customer_dashboard', selected=request_id))
 
 
 @app.route('/admin/request/<request_id>/price', methods=['POST'])
-@requires('admin')
 def update_request_price(request_id):
+    if session.get('role') != 'admin':
+        flash('You must be logged in as an admin.')
+        return redirect(url_for('login'))
+
     price_cents = parse_amount_to_cents(request.form.get('Price'))
     if price_cents is None or price_cents < MIN_ONLINE_PAYMENT_CENTS:
         flash('Enter a price of at least $0.50.')
-        return to_admin()
+        return redirect(url_for('admin_dashboard'))
+
     try:
-        document = WORK_REQUESTS.document(request_id).get()
-        if not document.exists:
+        request_ref = db.collection('WorkRequests').document(request_id)
+        document = request_ref.get()
+        work_request = (document.to_dict() or {}) if document.exists else None
+        if work_request is None:
             flash('Work request could not be found.')
-        elif (document.to_dict() or {}).get('PaymentStatus') == 'Paid':
+        elif work_request.get('Status') != 'Accepted':
+            flash('The price can only be changed after approval and before the job is completed.')
+        elif work_request.get('PaymentStatus') == 'Paid':
             flash('This job is already paid for, so its price can\'t change.')
         else:
-            WORK_REQUESTS.document(request_id).update({'PriceCents': price_cents})
+            request_ref.update({'PriceCents': price_cents})
             flash(f'Price updated to {format_cents(price_cents)}.')
     except Exception:
         app.logger.exception('Updating job price failed.')
         flash('Unable to update the price.')
-    return to_admin()
+
+    return redirect(url_for('admin_dashboard'))
+
+
+@app.route('/admin/request/<request_id>/complete', methods=['POST'])
+def mark_request_completed(request_id):
+    if session.get('role') != 'admin':
+        flash('You must be logged in as an admin.')
+        return redirect(url_for('login'))
+
+    try:
+        request_ref = db.collection('WorkRequests').document(request_id)
+        document = request_ref.get()
+        work_request = (document.to_dict() or {}) if document.exists else None
+
+        if work_request is None:
+            flash('Work request could not be found.')
+        elif work_request.get('Status') == 'Completed':
+            flash('This job is already marked completed.')
+        elif work_request.get('Status') != 'Accepted':
+            flash('Only approved jobs can be marked completed.')
+        elif not isinstance(work_request.get('PriceCents'), int):
+            flash('Set a price before marking this job completed.')
+        else:
+            request_ref.update({
+                'Status': 'Completed',
+                'CompletedAt': datetime.now(timezone.utc),
+            })
+            flash('Job marked completed. Payment is now available to the customer.', 'success')
+    except Exception:
+        app.logger.exception('Marking job completed failed.')
+        flash('Unable to mark this job completed.')
+
+    return redirect(url_for('admin_dashboard'))
 
 
 @app.route('/admin/request/<request_id>/mark-paid', methods=['POST'])
-@requires('admin')
 def mark_paid_in_person(request_id):
+    if session.get('role') != 'admin':
+        flash('You must be logged in as an admin.')
+        return redirect(url_for('login'))
+
     try:
-        document = WORK_REQUESTS.document(request_id).get()
+        request_ref = db.collection('WorkRequests').document(request_id)
+        document = request_ref.get()
         work_request = (document.to_dict() or {}) if document.exists else None
         if work_request is None:
             flash('Work request could not be found.')
-        elif work_request.get('Status') != 'Accepted' or not isinstance(work_request.get('PriceCents'), int):
-            flash('Only approved jobs with a price can be marked paid.')
+        elif work_request.get('Status') != 'Completed' or not isinstance(work_request.get('PriceCents'), int):
+            flash('Only completed jobs with a price can be marked paid.')
         elif work_request.get('PaymentStatus') == 'Paid':
+            receipt_result = send_receipt_if_ready(request_ref)
             flash('This job is already marked paid.')
+            if receipt_result == 'failed':
+                flash('The payment receipt email could not be sent. Please check the email settings and try again.')
         else:
-            WORK_REQUESTS.document(request_id).update({
+            request_ref.update({
                 'PaymentStatus': 'Paid',
                 'PaymentMethod': 'In person',
                 'AmountPaidCents': work_request['PriceCents'],
                 'PaidAt': datetime.now(timezone.utc),
             })
+            receipt_result = send_receipt_if_ready(request_ref)
             flash(f'Marked {format_cents(work_request["PriceCents"])} as paid in person.')
+            if receipt_result == 'failed':
+                flash('Payment was recorded, but the receipt email could not be sent. Check the email settings and retry later.')
     except Exception:
         app.logger.exception('Marking job paid failed.')
         flash('Unable to mark this job paid.')
-    return to_admin()
+
+    return redirect(url_for('admin_dashboard'))
 
 
-# ==============================
-# CUSTOMER: NEW REQUEST AND PROFILE
-# ==============================
+# PROFILE
+@app.route('/profile')
+def profile():
 
-@app.route('/request_work', methods=['GET', 'POST'])
-@requires('customer', 'Please log in to request work.')
-def request_work():
-    customer = signed_in_customer()
-    if customer is None:
+    user_id = session.get('user_id')
+
+    if not user_id:
+        flash('Please log in to view your profile.')
         return redirect(url_for('login'))
+
+    customer_document = CUSTOMERS.document(str(user_id)).get()
+
+    if not customer_document.exists:
+
+        session.clear()
+
+        flash('Customer account not found.')
+        return redirect(url_for('login'))
+
+    customer = customer_document.to_dict()
+
+    customer['CustomerID'] = customer_document.id
+
+    return render_template(
+        'profile.html',
+        customer=customer
+    )
+
+
+# UPDATE PROFILE
+@app.route('/update_profile', methods=['POST'])
+def update_profile():
+
+    user_id = session.get('user_id')
+
+    if not user_id:
+        flash('Please log in to update your profile.')
+        return redirect(url_for('login'))
+
+    first_name = request.form.get('FirstName', '').strip()
+    last_name = request.form.get('LastName', '').strip()
+    email = request.form.get('Email', '').strip().lower()
+    phone = request.form.get('PhoneNumber', '').strip()
+    phone_digits = re.sub(r'\D', '', phone)
+    address = request.form.get('Address', '').strip()
+    city = request.form.get('City', '').strip()
+    state = request.form.get('State', '').strip().upper()
+    zipcode = request.form.get('ZipCode', '').strip()
+
+    # VALIDATION
+
+    if not first_name or not last_name or not email:
+        flash('First name, last name, and email are required.')
+        return redirect(url_for('profile'))
+
+    if len(first_name) > 25 or len(last_name) > 25:
+        flash('First and last names must be 25 characters or fewer.')
+        return redirect(url_for('profile'))
+
+    if len(email) > 50 or not EMAIL_PATTERN.fullmatch(email):
+        flash('Please enter a valid email address.')
+        return redirect(url_for('profile'))
+
+    if len(address) > 30 or len(city) > 25:
+        flash('Address or city exceeds the allowed length.')
+        return redirect(url_for('profile'))
+
+    if state and not re.fullmatch(r'[A-Z]{2}', state):
+        flash('State must be a two-letter abbreviation.')
+        return redirect(url_for('profile'))
+
+    if phone and not re.fullmatch(r'\d{10,11}', phone_digits):
+        flash('Please enter a valid 10 or 11 digit phone number.')
+        return redirect(url_for('profile'))
+
+    if zipcode and not re.fullmatch(r'\d{5}', zipcode):
+        flash('ZIP code must contain exactly 5 digits.')
+        return redirect(url_for('profile'))
+
+    customer_ref = CUSTOMERS.document(str(user_id))
+
+    try:
+
+        customer_document = customer_ref.get()
+
+        if not customer_document.exists:
+            session.clear()
+            flash('Customer account not found.')
+            return redirect(url_for('login'))
+
+        # CHECK FOR DUPLICATE EMAIL
+
+        existing_customers = CUSTOMERS.where(
+            'Email', '==', email
+        ).limit(2).stream()
+
+        for customer in existing_customers:
+
+            if customer.id != str(user_id):
+                flash('That email address is already in use.')
+                return redirect(url_for('profile'))
+
+        # UPDATE FIRESTORE DOCUMENT
+
+        customer_ref.update({
+
+            'FirstName': first_name,
+            'LastName': last_name,
+            'Email': email,
+            'PhoneNumber': phone_digits or None,
+            'Address': address or None,
+            'City': city or None,
+            'State': state or None,
+            'ZipCode': zipcode or None
+        })
+
+        session['first_name'] = first_name
+        session['last_name'] = last_name
+
+        flash('Your profile has been updated successfully.')
+
+    except Exception:
+
+        app.logger.exception("Firestore profile update failed.")
+
+        flash('Unable to update your profile. Please try again.')
+
+    return redirect(url_for('profile'))
+
+
+# REQUEST WORK
+@app.route('/request_work', methods=['GET', 'POST'])
+def request_work():
+
+    user_id = session.get('user_id')
+
+    # Make sure the customer is logged in
+    if not user_id:
+        flash('Please log in to request work.')
+        return redirect(url_for('login'))
+
+    # Retrieve the customer's account from Firestore
+    customer_document = CUSTOMERS.document(str(user_id)).get()
+
+    if not customer_document.exists:
+        session.clear()
+        flash('Customer account not found.')
+        return redirect(url_for('login'))
+
+    customer = customer_document.to_dict()
+    customer['CustomerID'] = customer_document.id
+
+    # Available services
+    services = [
+        'Powerwashing',
+        'Yard Clean Up',
+        'Junk Removal',
+        'Home Improvement'
+    ]
 
     if request.method == 'POST':
-        form = {field: request.form.get(field, '').strip() for field in CUSTOMER_EDITABLE_FIELDS}
-        form['State'] = form['State'].upper()
-        form['Email'] = form['Email'].lower()
 
-        problem = first_problem([
-            (form['Service'] not in SERVICE_NAMES, 'Please select a valid service.'),
-            (not form['PreferredDate'] or not form['Description'],
-             'Please enter a preferred date and job description.'),
-            (not all(form[field] for field in ('Address', 'City', 'State', 'ZipCode')),
-             'Please complete the property address.'),
-            (not re.fullmatch(r'[A-Z]{2}', form['State']), 'Please enter a valid two-letter state abbreviation.'),
-            (not re.fullmatch(r'\d{5}', form['ZipCode']), 'Please enter a valid 5-digit ZIP code.'),
-            (not form['FirstName'] or not form['LastName'] or not form['Email'],
-             'Please complete your contact information.'),
-        ])
-        if problem:
-            flash(problem)
-        else:
-            # The address and contact details belong to this request only;
-            # they do not change the customer's profile.
-            work_request_data = dict(form, CustomerID=customer['CustomerID'], Status='Pending',
-                                     CreatedAt=firestore.SERVER_TIMESTAMP)
-            try:
-                _, new_request = WORK_REQUESTS.add(work_request_data)
-                flash("Request sent. We'll review it and get back to you with a quote.", 'success')
-                if not send_new_request_email(work_request_data):
-                    flash('Your request was saved, but the admin notification email could not be sent.')
-                # Land on the new request so the customer sees it waiting for review.
-                return to_requests(new_request.id)
-            except Exception:
-                app.logger.exception('Work request submission failed.')
-                flash('Unable to submit your request. Please try again.')
+        service = request.form.get('Service', '').strip()
+        preferred_date = request.form.get('PreferredDate', '').strip()
+        description = request.form.get('Description', '').strip()
 
-    return render_template('request_work.html', customer=customer, services=SERVICE_NAMES)
+        # Request-specific property address
+        address = request.form.get('Address', '').strip()
+        city = request.form.get('City', '').strip()
+        state = request.form.get('State', '').strip().upper()
+        zipcode = request.form.get('ZipCode', '').strip()
+
+        # Request-specific contact information
+        first_name = request.form.get('FirstName', '').strip()
+        last_name = request.form.get('LastName', '').strip()
+        email = request.form.get('Email', '').strip().lower()
+        phone = request.form.get('PhoneNumber', '').strip()
+
+        # VALIDATION
+        if service not in services:
+            flash('Please select a valid service.')
+            return render_template(
+                'request_work.html',
+                customer=customer,
+                services=services
+            )
+
+        if not preferred_date or not description:
+            flash('Please enter a preferred date and job description.')
+            return render_template(
+                'request_work.html',
+                customer=customer,
+                services=services
+            )
+
+        if not address or not city or not state or not zipcode:
+            flash('Please complete the property address.')
+            return render_template(
+                'request_work.html',
+                customer=customer,
+                services=services
+            )
+
+        if not re.fullmatch(r'[A-Z]{2}', state):
+            flash('Please enter a valid two-letter state abbreviation.')
+            return render_template(
+                'request_work.html',
+                customer=customer,
+                services=services
+            )
+
+        if not re.fullmatch(r'\d{5}', zipcode):
+            flash('Please enter a valid 5-digit ZIP code.')
+            return render_template(
+                'request_work.html',
+                customer=customer,
+                services=services
+            )
+
+        if not first_name or not last_name or not email:
+            flash('Please complete your contact information.')
+            return render_template(
+                'request_work.html',
+                customer=customer,
+                services=services
+            )
+
+        # SAVE WORK REQUEST
+        work_request_data = {
+            'CustomerID': customer_document.id,
+
+            'Service': service,
+            'PreferredDate': preferred_date,
+            'Description': description,
+
+            # This address belongs to the work request only.
+            # It does NOT update the Customer collection.
+            'Address': address,
+            'City': city,
+            'State': state,
+            'ZipCode': zipcode,
+
+            # Contact information saved with this request
+            'FirstName': first_name,
+            'LastName': last_name,
+            'Email': email,
+            'PhoneNumber': phone,
+
+            'Status': 'Pending',
+            'CreatedAt': firestore.SERVER_TIMESTAMP
+        }
+
+        try:
+            WORK_REQUESTS = db.collection('WorkRequests')
+
+            _, new_request = WORK_REQUESTS.add(work_request_data)
+
+            # Notify administrators about the new request.
+            email_sent = send_new_request_email(work_request_data)
+
+            flash("Request sent. We'll review it and get back to you with a quote.", 'success')
+
+            if not email_sent:
+                flash('Your request was saved, but the admin notification email could not be sent.')
+
+            # Land on the new request so the customer sees it waiting for review.
+            return redirect(url_for('customer_dashboard', selected=new_request.id))
+
+        except Exception:
+            app.logger.exception("Work request submission failed.")
+
+            flash('Unable to submit your request. Please try again.')
+
+    return render_template(
+        'request_work.html',
+        customer=customer,
+        services=services
+    )
 
 
-@app.route('/profile')
-@requires('customer', 'Please log in to view your profile.')
-def profile():
-    customer = signed_in_customer()
-    if customer is None:
-        return redirect(url_for('login'))
-    return render_template('profile.html', customer=customer)
-
-
-@app.route('/update_profile', methods=['POST'])
-@requires('customer', 'Please log in to update your profile.')
-def update_profile():
-    form = {field: request.form.get(field, '').strip()
-            for field in ('FirstName', 'LastName', 'Email', 'PhoneNumber', 'Address', 'City', 'State', 'ZipCode')}
-    form['Email'] = form['Email'].lower()
-    form['State'] = form['State'].upper()
-    phone_digits = re.sub(r'\D', '', form['PhoneNumber'])
-
-    problem = first_problem([
-        (not form['FirstName'] or not form['LastName'] or not form['Email'],
-         'First name, last name, and email are required.'),
-        (len(form['FirstName']) > 25 or len(form['LastName']) > 25,
-         'First and last names must be 25 characters or fewer.'),
-        (len(form['Email']) > 50 or not EMAIL_PATTERN.fullmatch(form['Email']), 'Please enter a valid email address.'),
-        (len(form['Address']) > 30 or len(form['City']) > 25, 'Address or city exceeds the allowed length.'),
-        (form['State'] and not re.fullmatch(r'[A-Z]{2}', form['State']), 'State must be a two-letter abbreviation.'),
-        (form['PhoneNumber'] and not re.fullmatch(r'\d{10,11}', phone_digits),
-         'Please enter a valid 10 or 11 digit phone number.'),
-        (form['ZipCode'] and not re.fullmatch(r'\d{5}', form['ZipCode']), 'ZIP code must contain exactly 5 digits.'),
-    ])
-    if problem:
-        flash(problem)
-        return redirect(url_for('profile'))
-
-    user_id = str(session['user_id'])
-    try:
-        if signed_in_customer() is None:
-            return redirect(url_for('login'))
-        # The email must not belong to another account.
-        if any(other.id != user_id for other in CUSTOMERS.where('Email', '==', form['Email']).limit(2).stream()):
-            flash('That email address is already in use.')
-            return redirect(url_for('profile'))
-
-        form['PhoneNumber'] = phone_digits
-        CUSTOMERS.document(user_id).update(
-            {field: value or None for field, value in form.items()})
-        session.update(first_name=form['FirstName'], last_name=form['LastName'])
-        flash('Your profile has been updated successfully.')
-    except Exception:
-        app.logger.exception('Firestore profile update failed.')
-        flash('Unable to update your profile. Please try again.')
-    return redirect(url_for('profile'))
-
-
+# CHANGE PASSWORD
 @app.route('/change_password', methods=['POST'])
-@requires('customer', 'Please log in to change your password.')
 def change_password():
+
+    user_id = session.get('user_id')
+
+    if not user_id:
+        flash('Please log in to change your password.')
+        return redirect(url_for('login'))
+
     current_password = request.form.get('current_password', '')
     new_password = request.form.get('new_password', '')
+    confirm_password = request.form.get('confirm_password', '')
 
-    problem = first_problem([
-        (not current_password or not new_password or not request.form.get('confirm_password'),
-         'Please complete all password fields.'),
-        (len(new_password) < 8, 'Your new password must be at least 8 characters long.'),
-        (new_password != request.form.get('confirm_password', ''), 'The new passwords do not match.'),
-    ])
-    if problem:
-        flash(problem)
+    # VALIDATION
+
+    if not current_password or not new_password or not confirm_password:
+        flash('Please complete all password fields.')
         return redirect(url_for('profile'))
 
+    if len(new_password) < 8:
+        flash('Your new password must be at least 8 characters long.')
+        return redirect(url_for('profile'))
+
+    if new_password != confirm_password:
+        flash('The new passwords do not match.')
+        return redirect(url_for('profile'))
+
+    customer_ref = CUSTOMERS.document(str(user_id))
+
     try:
-        customer = signed_in_customer()
-        if customer is None:
+
+        customer_document = customer_ref.get()
+
+        if not customer_document.exists:
+
+            session.clear()
+
+            flash('Customer account not found.')
             return redirect(url_for('login'))
+
+        customer = customer_document.to_dict()
+
         stored_password = customer.get('Password', '')
-        if not isinstance(stored_password, str) or not check_password_hash(stored_password, current_password):
+
+        if not isinstance(stored_password, str) or not check_password_hash(
+            stored_password, current_password
+        ):
+
             flash('Your current password is incorrect.')
-        else:
-            CUSTOMERS.document(customer['CustomerID']).update({'Password': generate_password_hash(new_password)})
-            flash('Your password has been changed successfully.')
+            return redirect(url_for('profile'))
+
+        # HASH NEW PASSWORD
+
+        hashed_password = generate_password_hash(new_password)
+
+        customer_ref.update({
+            'Password': hashed_password
+        })
+
+        flash('Your password has been changed successfully.')
+
     except Exception:
-        app.logger.exception('Firestore password update failed.')
+
+        app.logger.exception("Firestore password update failed.")
+
         flash('Unable to change your password. Please try again.')
+
     return redirect(url_for('profile'))
 
 
+# LOGOUT
+@app.route('/logout', methods=['POST'])
+def logout():
+
+    session.clear()
+
+    flash('You have been signed out.', 'success')
+
+    return redirect(url_for('home'))
+
+
+# RUN APPLICATION
 if __name__ == '__main__':
     # Port 5000 is taken by macOS AirPlay Receiver, which answers localhost:5000 with a blank page.
     app.run(debug=True, port=int(os.environ.get('PORT', 5001)))
