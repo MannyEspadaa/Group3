@@ -841,6 +841,18 @@ button:disabled {
     color: #ae4037;
 }
 
+.complaint-badge {
+    display: inline-flex;
+    align-items: center;
+    margin: 9px 0 0 6px;
+    padding: 5px 11px;
+    border-radius: 20px;
+    background: #f9e8e6;
+    color: #ae4037;
+    font-size: 11px;
+    font-weight: 600;
+}
+
 /* Request details panel */
 
 .admin-details {
@@ -2799,6 +2811,39 @@ html:not(.js) .admin-tabs .status-tab.active {
     color: var(--ink);
     font-size: 16px;
     font-weight: 600;
+}
+
+.complaint-images {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin: 14px 0;
+}
+
+.complaint-images img {
+    width: min(100%, 240px);
+    max-height: 220px;
+    object-fit: cover;
+    border: 1px solid #d7e5ed;
+    border-radius: 8px;
+}
+
+.complaint-image-option {
+    display: grid;
+    gap: 6px;
+    color: var(--ink-soft);
+    font-size: 13px;
+}
+
+.complaint-image-option span {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.complaint-image-option input {
+    width: auto;
+    margin: 0;
 }
 
 .job-grid {
