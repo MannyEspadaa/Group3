@@ -175,11 +175,9 @@
                                 </div>
 
                                 <div class="edit-controls">
-                                    {% if current_status not in ['Denied', 'Completed'] %}
-                                        <button type="button" class="edit-request-button">Edit request</button>
-                                        <button type="submit" class="save-request-button" hidden>Save changes</button>
-                                        <button type="button" class="cancel-edit-button" hidden>Cancel</button>
-                                    {% endif %}
+                                    <button type="button" class="edit-request-button">Edit request</button>
+                                    <button type="submit" class="save-request-button" hidden>Save changes</button>
+                                    <button type="button" class="cancel-edit-button" hidden>Cancel</button>
                                 </div>
                             </form>
 
@@ -187,7 +185,7 @@
                             {% set price = work_request.get('PriceCents') %}
                             {% set paid = work_request.get('PaymentStatus') == 'Paid' %}
 
-                            {% if work_request.get('Status') == 'Accepted' and price is number %}
+                            {% if work_request.get('Status') in ['Accepted', 'Completed'] and price is number %}
                                 <div class="payment-panel">
                                     <div class="payment-summary">
                                         <div>
@@ -207,17 +205,25 @@
                                     </div>
                                     {% if not paid %}
                                         <div class="payment-admin-actions">
-                                            <form class="price-form" method="POST" action="{{ url_for('update_request_price', request_id=rid) }}">
-                                                <label for="price-{{ loop.index }}">Change price ($)</label>
-                                                <div class="price-row">
-                                                    <input id="price-{{ loop.index }}" type="text" name="Price" inputmode="decimal"
-                                                           pattern="\$?[0-9,]+(\.[0-9]{1,2})?" value="{{ '%.2f' | format(price / 100) }}" required>
-                                                    <button type="submit" class="secondary-button">Save price</button>
-                                                </div>
-                                            </form>
-                                            <form method="POST" action="{{ url_for('mark_paid_in_person', request_id=rid) }}">
-                                                <button type="submit" class="accept-button">Mark {{ price | money }} paid in person</button>
-                                            </form>
+                                            {% if work_request.get('Status') == 'Accepted' %}
+                                                <form class="price-form" method="POST" action="{{ url_for('update_request_price', request_id=rid) }}">
+                                                    <label for="price-{{ loop.index }}">Change price ($)</label>
+                                                    <div class="price-row">
+                                                        <input id="price-{{ loop.index }}" type="text" name="Price" inputmode="decimal"
+                                                               pattern="\$?[0-9,]+(\.[0-9]{1,2})?" value="{{ '%.2f' | format(price / 100) }}" required>
+                                                        <button type="submit" class="secondary-button">Save price</button>
+                                                    </div>
+                                                </form>
+                                            {% else %}
+                                                <p class="pay-note">Price is locked because the job has been completed.</p>
+                                            {% endif %}
+                                            {% if work_request.get('Status') == 'Completed' %}
+                                                <form method="POST" action="{{ url_for('mark_paid_in_person', request_id=rid) }}">
+                                                    <button type="submit" class="accept-button">Mark {{ price | money }} paid in person</button>
+                                                </form>
+                                            {% else %}
+                                                <p class="pay-note">Mark the job completed before recording payment.</p>
+                                            {% endif %}
                                         </div>
                                     {% endif %}
                                 </div>
@@ -225,9 +231,13 @@
 
                             {% if not paid %}
                                 <div class="request-actions">
-                                    <p>{% if work_request.get('Status') == 'Accepted' %}Change this request's status if plans change.{% else %}Enter the price to accept this request, or deny it if you're unable to help.{% endif %}</p>
+                                    <p>{% if work_request.get('Status') == 'Accepted' %}Mark the job completed when the work has been finished.{% elif work_request.get('Status') == 'Completed' %}The job is complete. Record an in-person payment here, or wait for the customer's online payment.{% else %}Enter the price to accept this request, or deny it if you're unable to help.{% endif %}</p>
                                     <div class="action-buttons">
-                                        {% if work_request.get('Status') != 'Accepted' and current_status != 'Denied' %}
+                                        {% if work_request.get('Status') == 'Accepted' %}
+                                            <form method="POST" action="{{ url_for('mark_request_completed', request_id=rid) }}">
+                                                <button type="submit" class="accept-button">Mark job completed</button>
+                                            </form>
+                                        {% elif work_request.get('Status') == 'Pending' %}
                                             <form class="accept-form" method="POST" action="{{ url_for('update_work_request_status', request_id=rid) }}">
                                                 <input type="hidden" name="status" value="Accepted">
                                                 <label for="accept-price-{{ loop.index }}">Price ($)</label>
@@ -238,23 +248,12 @@
                                                     <button type="submit" class="accept-button">Accept work</button>
                                                 </div>
                                             </form>
-                                        {% endif %}
-                                        {% if work_request.get('Status') != 'Denied' and current_status != 'Completed' %}
                                             <form method="POST" action="{{ url_for('update_work_request_status', request_id=rid) }}">
                                                 <input type="hidden" name="status" value="Denied">
                                                 <button type="submit" class="deny-button">Deny work</button>
                                             </form>
                                         {% endif %}
                                     </div>
-                                </div>
-                            {% endif %}
-
-                            {% if work_request.get('Status') == 'Accepted' and current_status != 'Completed' %}
-                                <div class="request-actions">
-                                    <p>Mark this job completed when the work is finished.</p>
-                                    <form method="POST" action="{{ url_for('mark_work_request_completed', request_id=rid) }}">
-                                        <button type="submit" class="accept-button">Mark as completed</button>
-                                    </form>
                                 </div>
                             {% endif %}
                         </div>
@@ -267,36 +266,6 @@
                 <p>Submitted customer requests will appear here.</p>
             </div>
         {% endif %}
-
-        <section class="admin-photos" id="complaints">
-            <div class="admin-photos-heading">
-                <h2>Customer complaints <small>({{ complaints | length }})</small></h2>
-                <p>Review reports about completed jobs.</p>
-            </div>
-            {% if complaints %}
-                {% for complaint in complaints %}
-                    <article class="admin-photo-group">
-                        <h3>{{ complaint.get('Service', 'Completed job') }} — {{ complaint.get('CustomerName', 'Customer') }}</h3>
-                        <p><strong>Submitted:</strong>
-                            {% if complaint.get('CreatedAt') and complaint.get('CreatedAt').strftime is defined %}
-                                {{ complaint.get('CreatedAt').strftime('%b %d, %Y at %I:%M %p') }}
-                            {% else %}
-                                Not available
-                            {% endif %}
-                        </p>
-                        <p><strong>Email:</strong> {{ complaint.get('CustomerEmail', 'Not provided') }}
-                            {% if complaint.get('CustomerPhone') %} · <strong>Phone:</strong> {{ complaint.get('CustomerPhone') }}{% endif %}
-                        </p>
-                        <p><strong>Address:</strong> {{ complaint.get('Address', 'Not provided') }}</p>
-                        <p><strong>Work request:</strong> {{ complaint.get('RequestID', '') }}</p>
-                        <p><strong>Status:</strong> {{ complaint.get('Status', 'Open') }}</p>
-                        <blockquote>{{ complaint.get('Description', '') }}</blockquote>
-                    </article>
-                {% endfor %}
-            {% else %}
-                <p class="admin-photo-empty">No customer complaints yet.</p>
-            {% endif %}
-        </section>
 
         <!-- WORK PHOTOS -->
         <div class="admin-photos" id="work-photos">
@@ -528,8 +497,6 @@
             const cancelButton = form.querySelector('.cancel-edit-button');
             const fields = Array.from(form.querySelectorAll('input[name], textarea[name], select[name]'));
             let originalValues = [];
-
-            if (!editButton) return;
 
             editButton.addEventListener('click', () => {
                 originalValues = fields.map(field => field.value);

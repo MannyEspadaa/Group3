@@ -38,12 +38,12 @@
 
         {% if requests %}
             {% set approved_count = requests | selectattr('Status', 'equalto', 'Accepted') | list | length %}
+            {% set completed_count = requests | selectattr('Status', 'equalto', 'Completed') | list | length %}
             {% set denied_count = requests | selectattr('Status', 'equalto', 'Denied') | list | length %}
-            {% set completed_count = requests | selectattr('DashboardStatus', 'equalto', 'Completed') | list | length %}
             {% set tab_list = [
                 ('All', 'All', requests | length),
-                ('Pending', 'Pending', requests | length - approved_count - denied_count),
-                ('Accepted', 'Approved', approved_count - completed_count),
+                ('Pending', 'Pending', requests | length - approved_count - completed_count - denied_count),
+                ('Accepted', 'Approved', approved_count),
                 ('Completed', 'Completed', completed_count),
                 ('Denied', 'Denied', denied_count)
             ] %}
@@ -65,7 +65,7 @@
                         <button type="button"
                                 class="request-list-card"
                                 data-request-id="{{ work_request.get('RequestID') }}"
-                                data-status="{{ work_request.get('DashboardStatus', status) }}"
+                                data-status="{{ status }}"
                                 aria-controls="job-panel-{{ loop.index }}">
                             <span class="request-card-top">
                                 <strong>{{ work_request.get('Service', 'Work request') }}</strong>
@@ -75,10 +75,10 @@
                                 <span class="request-card-meta">Wanted {{ work_request.get('PreferredDate') | friendly_date }}</span>
                             {% endif %}
                             <span class="request-card-meta">{{ work_request.get('Address', '') }}, {{ work_request.get('City', '') }}</span>
-                            <span class="status-badge {% if status == 'Accepted' %}accepted{% elif status == 'Denied' %}denied{% else %}pending{% endif %}">
+                            <span class="status-badge {% if status in ['Accepted', 'Completed'] %}accepted{% elif status == 'Denied' %}denied{% else %}pending{% endif %}">
                                 {{ work_request.get('DisplayStatus', status) }}
                             </span>
-                            {% if status == 'Accepted' and work_request.get('PriceCents') is number %}
+                            {% if status in ['Accepted', 'Completed'] and work_request.get('PriceCents') is number %}
                                 <span class="request-card-meta request-card-pay">
                                     {% if work_request.get('PaymentStatus') == 'Paid' %}Paid {{ work_request.get('AmountPaidCents', work_request.get('PriceCents')) | money }}{% else %}{{ work_request.get('PriceCents') | money }} due{% endif %}
                                 </span>
@@ -97,10 +97,11 @@
                     {% for work_request in requests %}
                         {% set status = work_request.get('Status', 'Pending') %}
                         {% set pending = status == 'Pending' %}
-                        {% set approved = status == 'Accepted' %}
+                        {% set approved = status in ['Accepted', 'Completed'] %}
+                        {% set completed = status == 'Completed' %}
                         {% set price = work_request.get('PriceCents') %}
                         {% set paid = work_request.get('PaymentStatus') == 'Paid' %}
-                        {% set can_edit = pending or approved %}
+                        {% set can_edit = pending or (approved and not completed) %}
                         {% set idx = loop.index %}
                         {% set editing = edit_request_id and edit_request_id == work_request.get('RequestID') %}
                         {# After a failed save, show what the customer typed, not the stored values. #}
@@ -143,23 +144,35 @@
                                         <strong>Approved</strong>
                                         <span>We can take this job for {{ price | money }}.</span>
                                     </li>
-                                    {% if paid %}
+                                    {% if completed %}
+                                        <li class="is-done">
+                                            <strong>Work completed</strong>
+                                            <span>{% if work_request.get('CompletedAt') %}Completed {{ work_request.get('CompletedAt') | friendly_date }}.{% else %}Your job has been completed.{% endif %}</span>
+                                        </li>
+                                        {% if paid %}
+                                            <li class="is-done">
+                                                <strong>Paid</strong>
+                                                <span>{{ work_request.get('AmountPaidCents', price) | money }} paid {{ work_request.get('PaymentMethod', '') | lower }}{% if work_request.get('PaidAt') %} on {{ work_request.get('PaidAt') | friendly_date }}{% endif %}.</span>
+                                            </li>
+                                        {% else %}
+                                            <li class="is-current" aria-current="step">
+                                                <strong>Choose how to pay</strong>
+                                                <span>Pay online or have the admin record your in-person payment.</span>
+                                            </li>
+                                        {% endif %}
+                                    {% elif paid %}
                                         <li class="is-done">
                                             <strong>Paid</strong>
-                                            <span>{{ work_request.get('AmountPaidCents', price) | money }} paid {{ work_request.get('PaymentMethod', '') | lower }}{% if work_request.get('PaidAt') %} on {{ work_request.get('PaidAt') | friendly_date }}{% endif %}.</span>
+                                            <span>{{ work_request.get('AmountPaidCents', price) | money }} paid {{ work_request.get('PaymentMethod', '') | lower }}.</span>
                                         </li>
                                         <li class="is-current" aria-current="step">
                                             <strong>We do the job</strong>
-                                            <span>We'll confirm the date with you before we come out.</span>
+                                            <span>Your job is not marked completed yet.</span>
                                         </li>
                                     {% else %}
                                         <li class="is-current" aria-current="step">
-                                            <strong>Choose how to pay</strong>
-                                            <span>Pay online now, or pay in person when we do the job.</span>
-                                        </li>
-                                        <li>
                                             <strong>We do the job</strong>
-                                            <span>We'll confirm the date with you before we come out.</span>
+                                            <span>Payment will become available once the work is completed.</span>
                                         </li>
                                     {% endif %}
                                 {% elif approved %}
@@ -179,7 +192,7 @@
                                 {% endif %}
                             </ol>
 
-                            {% if approved and price is number and not paid %}
+                            {% if completed and price is number and not paid %}
                                 {% set in_person = work_request.get('PaymentMethod') == 'In person' %}
                                 <div class="pay-card">
                                     <div class="pay-amount">
@@ -206,6 +219,12 @@
                                     </p>
                                 </div>
                             {% endif %}
+                            {% if approved and not completed and not paid %}
+                                <p class="pay-note">Your job has been approved. Payment options will appear here after the work is completed.</p>
+                            {% endif %}
+                            {% if paid and completed %}
+                                <p class="pay-note">{% if work_request.get('ReceiptStatus') == 'Sent' %}A payment receipt was emailed to you.{% else %}Your payment is recorded. If you do not receive a receipt email, please contact us.{% endif %}</p>
+                            {% endif %}
 
                             <div class="job-actions">
                                 {% if can_edit %}
@@ -215,28 +234,6 @@
                                 {% endif %}
                                 <a class="job-call" href="{{ phone_href }}">Call {{ BUSINESS_PHONES[0] }}</a>
                             </div>
-
-                            {% if work_request.get('DashboardStatus') == 'Completed' %}
-                                {% set complaint = complaints.get(work_request.get('RequestID')) %}
-                                <section class="job-group" aria-labelledby="complaint-heading-{{ idx }}">
-                                    <h3 id="complaint-heading-{{ idx }}">Issue with this job?</h3>
-                                    {% if complaint %}
-                                        <p class="field-note">Your complaint was submitted. Our team will review it.</p>
-                                        <p>{{ complaint.get('Description', '') }}</p>
-                                    {% else %}
-                                        <p class="field-note">Tell us if the completed work wasn't done right.</p>
-                                        <form method="POST"
-                                              action="{{ url_for('submit_job_complaint', request_id=work_request.get('RequestID')) }}">
-                                            <div class="detail-field">
-                                                <label for="complaint-{{ idx }}">Describe the issue</label>
-                                                <textarea id="complaint-{{ idx }}" name="Complaint" rows="4"
-                                                          minlength="10" maxlength="2000" required></textarea>
-                                            </div>
-                                            <button type="submit" class="primary-button">Submit complaint</button>
-                                        </form>
-                                    {% endif %}
-                                </section>
-                            {% endif %}
 
                             {% if errs %}
                                 <p class="notice notice-error" role="alert">
