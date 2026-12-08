@@ -50,6 +50,39 @@ def send_email(recipients, subject, body):
         logging.exception('Email delivery failed.')
         return False
 
+def send_new_complaint_email(complaint):
+    """Notify administrators when a customer submits a job complaint."""
+
+    admin_emails = os.environ.get(
+        'ADMIN_NOTIFICATION_EMAILS', ''
+    ).split(',')
+
+    subject = 'New Customer Complaint - Universal Power Washing'
+
+    body = f"""
+A customer has submitted a complaint regarding a completed job.
+
+Customer: {complaint.get('CustomerName', '')}
+
+Email: {complaint.get('CustomerEmail', '')}
+
+Phone: {complaint.get('CustomerPhone', '')}
+
+Service: {complaint.get('Service', '')}
+
+Address: {complaint.get('Address', '')}
+
+Work Request ID: {complaint.get('RequestID', '')}
+
+Complaint Description:
+{complaint.get('Description', '')}
+
+Complaint Status: {complaint.get('Status', 'Open')}
+
+Please log in to the admin dashboard to review and resolve this complaint.
+"""
+
+    return send_email(admin_emails, subject, body)
 
 def send_new_request_email(work_request):
     """Notify administrators when a customer submits a request."""

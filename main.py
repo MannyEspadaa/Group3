@@ -28,7 +28,8 @@ import stripe
 from email_notifications import (
     send_new_request_email,
     send_request_status_email,
-    send_new_complaint_email
+    send_new_complaint_email,
+    send_payment_receipt_email
 )
 
 app = Flask(__name__)
@@ -1489,10 +1490,68 @@ def payment_problem(work_request):
     return None
 
 
+def send_receipt_if_ready(request_ref):
+    """Send a payment receipt once after Firestore confirms the payment."""
+    transaction = db.transaction()
+
+    @firestore.transactional
+    def claim_receipt(transaction):
+        document = request_ref.get(transaction=transaction)
+        if not document.exists:
+            return 'not_ready'
+
+        work_request = document.to_dict() or {}
+        if work_request.get('PaymentStatus') != 'Paid':
+            return 'not_ready'
+
+        # Payments are permitted for approved jobs in this app's current workflow.
+        if work_request.get('Status') not in ('Accepted', 'Completed'):
+            return 'not_ready'
+
+        receipt_status = work_request.get('ReceiptStatus', '')
+        if receipt_status == 'Sent':
+            return 'already_sent'
+        if receipt_status == 'Sending':
+            return 'already_sending'
+
+        transaction.update(request_ref, {
+            'ReceiptStatus': 'Sending',
+            'ReceiptAttemptAt': datetime.now(timezone.utc),
+        })
+        return 'claimed'
+
+    try:
+        claim_status = claim_receipt(transaction)
+    except Exception:
+        app.logger.exception('Unable to claim payment receipt.')
+        return 'failed'
+
+    if claim_status != 'claimed':
+        return claim_status
+
+    try:
+        document = request_ref.get()
+        work_request = document.to_dict() or {}
+        email_sent = send_payment_receipt_email(work_request, request_ref.id)
+        request_ref.update({
+            'ReceiptStatus': 'Sent' if email_sent else 'Failed',
+            'ReceiptSentAt': datetime.now(timezone.utc) if email_sent else None,
+        })
+        return 'sent' if email_sent else 'failed'
+    except Exception:
+        app.logger.exception('Sending payment receipt failed.')
+        try:
+            request_ref.update({'ReceiptStatus': 'Failed'})
+        except Exception:
+            app.logger.exception('Unable to update receipt status after email failure.')
+        return 'failed'
+
+
 def mark_request_paid(request_id, checkout_session):
-    """Record a finished Stripe Checkout payment. Safe to call more than once."""
+    """Record a finished Stripe Checkout payment and send its receipt once."""
     if checkout_session.get('payment_status') != 'paid':
         return False
+
     metadata = checkout_session.get('metadata') or {}
     if metadata.get('request_id') != request_id:
         return False
@@ -1501,18 +1560,38 @@ def mark_request_paid(request_id, checkout_session):
     document = request_ref.get()
     if not document.exists:
         return False
+
     work_request = document.to_dict() or {}
+    if work_request.get('Status') not in ('Accepted', 'Completed'):
+        app.logger.warning(
+            'Stripe payment for request %s is not in an approved state.',
+            request_id
+        )
+        return False
+
     if work_request.get('PaymentStatus') == 'Paid':
+        send_receipt_if_ready(request_ref)
         return True
+
+    expected_amount = work_request.get('PriceCents')
+    paid_amount = checkout_session.get('amount_total')
+    if not isinstance(expected_amount, int) or paid_amount != expected_amount:
+        app.logger.error(
+            'Stripe amount mismatch for request %s; payment was not recorded.',
+            request_id
+        )
+        return False
 
     request_ref.update({
         'PaymentStatus': 'Paid',
         'PaymentMethod': 'Online',
-        'AmountPaidCents': checkout_session.get('amount_total'),
+        'AmountPaidCents': paid_amount,
         'PaidAt': datetime.now(timezone.utc),
         'StripeSessionID': checkout_session.get('id'),
         'StripePaymentIntent': checkout_session.get('payment_intent') or '',
     })
+
+    send_receipt_if_ready(request_ref)
     return True
 
 
@@ -1601,7 +1680,12 @@ def payment_complete(request_id):
             return redirect(url_for('customer_dashboard'))
 
         if work_request.get('PaymentStatus') == 'Paid':
+            receipt_result = send_receipt_if_ready(
+                db.collection('WorkRequests').document(request_id)
+            )
             flash('Payment received. Thank you!', 'success')
+            if receipt_result == 'failed':
+                flash('Your payment is recorded, but the receipt email could not be sent yet.')
             return redirect(url_for('customer_dashboard', selected=request_id))
 
         checkout = stripe.checkout.Session.retrieve(session_id).to_dict()
@@ -1715,7 +1799,10 @@ def mark_paid_in_person(request_id):
         elif work_request.get('Status') != 'Accepted' or not isinstance(work_request.get('PriceCents'), int):
             flash('Only approved jobs with a price can be marked paid.')
         elif work_request.get('PaymentStatus') == 'Paid':
+            receipt_result = send_receipt_if_ready(request_ref)
             flash('This job is already marked paid.')
+            if receipt_result == 'failed':
+                flash('The payment receipt email could not be sent. Please check the email settings and try again.')
         else:
             request_ref.update({
                 'PaymentStatus': 'Paid',
@@ -1723,7 +1810,10 @@ def mark_paid_in_person(request_id):
                 'AmountPaidCents': work_request['PriceCents'],
                 'PaidAt': datetime.now(timezone.utc),
             })
+            receipt_result = send_receipt_if_ready(request_ref)
             flash(f'Marked {format_cents(work_request["PriceCents"])} as paid in person.')
+            if receipt_result == 'failed':
+                flash('Payment was recorded, but the receipt email could not be sent. Check the email settings and retry later.')
     except Exception:
         app.logger.exception('Marking job paid failed.')
         flash('Unable to mark this job paid.')

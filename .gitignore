@@ -1,15 +1,5 @@
-# Secrets: never commit these.
 .env
 universalpowerwashing-*-firebase-adminsdk-*.json
-
-# Each person makes their own virtual environment: pip install -r requirements.txt
 venv/
-.venv/
-
-# Generated files
 __pycache__/
-*.pyc
-.DS_Store
-
-# Local design-tool notes
 .impeccable/
