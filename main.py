@@ -414,6 +414,75 @@ def summarize_expenses(expenses, today=None):
     return summary
 
 
+def load_completed_paid_requests():
+    """Return jobs explicitly marked complete and confirmed as paid."""
+    revenue_requests = []
+    for document in db.collection('WorkRequests').stream():
+        work_request = document.to_dict() or {}
+        if (work_request.get('PaymentStatus') != 'Paid'
+                or not work_request.get('ManuallyCompleted')):
+            continue
+
+        amount_cents = work_request.get('AmountPaidCents')
+        if not isinstance(amount_cents, int) or amount_cents <= 0:
+            continue
+
+        paid_at = work_request.get('PaidAt') or work_request.get('CompletedAt')
+        if isinstance(paid_at, datetime):
+            paid_date = paid_at.date().isoformat()
+        elif isinstance(paid_at, date):
+            paid_date = paid_at.isoformat()
+        else:
+            # Do not guess a revenue date when the payment timestamp is missing.
+            paid_date = ''
+
+        work_request['RequestID'] = document.id
+        work_request['RevenueDate'] = paid_date
+        work_request['RevenueDateLabel'] = (
+            friendly_date(paid_date) if paid_date else 'Date unavailable'
+        )
+        work_request['RevenueAmountCents'] = amount_cents
+        revenue_requests.append(work_request)
+
+    revenue_requests.sort(key=lambda item: item.get('RevenueDate', ''), reverse=True)
+    return revenue_requests
+
+
+def summarize_revenue(revenue_requests, today=None):
+    """Summarize collected revenue from completed and paid work requests."""
+    today = today or date.today()
+    this_month = today.strftime('%Y-%m')
+    this_year = today.strftime('%Y')
+    summary = {'month': 0, 'year': 0, 'all_time': 0, 'by_month': []}
+    by_month = {}
+
+    for work_request in revenue_requests:
+        paid_date = work_request.get('RevenueDate', '')
+        if len(paid_date) < 7:
+            continue
+        cents = work_request['RevenueAmountCents']
+        month_key = paid_date[:7]
+        summary['all_time'] += cents
+        if paid_date[:4] == this_year:
+            summary['year'] += cents
+        if month_key == this_month:
+            summary['month'] += cents
+        totals = by_month.setdefault(month_key, {'total': 0, 'count': 0})
+        totals['total'] += cents
+        totals['count'] += 1
+
+    for month_key in sorted(by_month, reverse=True):
+        summary['by_month'].append({
+            'label': datetime.strptime(month_key, '%Y-%m').strftime('%B %Y'),
+            'total': by_month[month_key]['total'],
+            'count': by_month[month_key]['count'],
+        })
+
+    summary['month_label'] = today.strftime('%B %Y')
+    summary['year_label'] = this_year
+    return summary
+
+
 # ADMIN: ADD AN EXPENSE
 @app.route('/admin/expenses/add', methods=['POST'])
 def add_expense():
@@ -712,6 +781,9 @@ def admin_dashboard():
             photos=[],
             expenses=[],
             expense_summary=summarize_expenses([]),
+            revenue_requests=[],
+            revenue_summary=summarize_revenue([]),
+            finance_error='Unable to load completed and paid jobs.',
             today=date.today().isoformat(),
             services=SERVICES,
             error='Unable to load work requests. Please try again later.'
@@ -728,6 +800,13 @@ def admin_dashboard():
         app.logger.exception("Loading expenses failed.")
         expenses = []
         expense_error = 'Unable to load expenses right now.'
+    try:
+        revenue_requests = load_completed_paid_requests()
+        finance_error = None
+    except Exception:
+        app.logger.exception("Loading completed and paid work requests failed.")
+        revenue_requests = []
+        finance_error = 'Unable to load completed and paid jobs right now.'
     return render_template(
         'admin_dashboard.html',
         requests=requests,
@@ -736,6 +815,9 @@ def admin_dashboard():
         expenses=expenses,
         expense_summary=summarize_expenses(expenses),
         expense_error=expense_error,
+        revenue_requests=revenue_requests,
+        revenue_summary=summarize_revenue(revenue_requests),
+        finance_error=finance_error,
         today=date.today().isoformat(),
         services=SERVICES
     )
@@ -1045,8 +1127,14 @@ def mark_work_request_completed(request_id):
             flash('Only accepted work requests can be marked completed.')
             return redirect(url_for('admin_dashboard'))
 
-        request_ref.update({'ManuallyCompleted': True})
+        request_ref.update({
+            'ManuallyCompleted': True,
+            'CompletedAt': datetime.now(timezone.utc),
+        })
+        receipt_result = send_receipt_if_ready(request_ref)
         flash('Work request marked as completed.')
+        if receipt_result == 'failed':
+            flash('The job was completed, but the payment receipt email could not be sent. Check the email settings and retry later.')
     except Exception:
         app.logger.exception('Work request completion update failed.')
         flash('Unable to mark the work request as completed.')
@@ -1481,8 +1569,8 @@ def load_own_request(request_id, user_id):
 
 def payment_problem(work_request):
     """Why this request can't be paid right now, or None if it can."""
-    if work_request.get('Status') != 'Accepted':
-        return 'You can pay once we\'ve approved the job.'
+    if work_request.get('Status') != 'Accepted' or not work_request.get('ManuallyCompleted'):
+        return 'You can pay once the job has been completed.'
     if work_request.get('PaymentStatus') == 'Paid':
         return 'This job is already paid for. Thank you!'
     if not isinstance(work_request.get('PriceCents'), int):
@@ -1504,8 +1592,9 @@ def send_receipt_if_ready(request_ref):
         if work_request.get('PaymentStatus') != 'Paid':
             return 'not_ready'
 
-        # Payments are permitted for approved jobs in this app's current workflow.
-        if work_request.get('Status') not in ('Accepted', 'Completed'):
+        # A receipt is sent only after the job is explicitly completed and paid.
+        if (work_request.get('Status') not in ('Accepted', 'Completed')
+                or not work_request.get('ManuallyCompleted')):
             return 'not_ready'
 
         receipt_status = work_request.get('ReceiptStatus', '')
@@ -1562,9 +1651,10 @@ def mark_request_paid(request_id, checkout_session):
         return False
 
     work_request = document.to_dict() or {}
-    if work_request.get('Status') not in ('Accepted', 'Completed'):
+    if (work_request.get('Status') not in ('Accepted', 'Completed')
+            or not work_request.get('ManuallyCompleted')):
         app.logger.warning(
-            'Stripe payment for request %s is not in an approved state.',
+            'Stripe payment for request %s was attempted before job completion.',
             request_id
         )
         return False
@@ -1796,8 +1886,10 @@ def mark_paid_in_person(request_id):
         work_request = (document.to_dict() or {}) if document.exists else None
         if work_request is None:
             flash('Work request could not be found.')
-        elif work_request.get('Status') != 'Accepted' or not isinstance(work_request.get('PriceCents'), int):
-            flash('Only approved jobs with a price can be marked paid.')
+        elif (work_request.get('Status') != 'Accepted'
+              or not work_request.get('ManuallyCompleted')
+              or not isinstance(work_request.get('PriceCents'), int)):
+            flash('Only completed, approved jobs with a price can be marked paid.')
         elif work_request.get('PaymentStatus') == 'Paid':
             receipt_result = send_receipt_if_ready(request_ref)
             flash('This job is already marked paid.')

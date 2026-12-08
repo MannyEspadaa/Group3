@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -5,6 +6,61 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Admin Dashboard | Universal Power Washing</title>
     {% include '_head.html' %}
+
+    <style>
+        /* Main Dashboard Tabs */
+        .admin-main-tabs {
+            display: flex;
+            gap: 10px;
+            margin: 25px 0;
+            padding-bottom: 12px;
+            border-bottom: 1px solid #dce3eb;
+            flex-wrap: wrap;
+        }
+
+        .admin-main-tab {
+            padding: 12px 22px;
+            border: 1px solid #dce3eb;
+            border-radius: 8px;
+            background: #ffffff;
+            color: #475569;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: 0.2s ease;
+        }
+
+        .admin-main-tab:hover {
+            background: #f1f5f9;
+            color: #1e40af;
+        }
+
+        .admin-main-tab.active {
+            background: #1e40af;
+            color: #ffffff;
+            border-color: #1e40af;
+        }
+
+        .admin-tab-content {
+            display: none;
+        }
+
+        .admin-tab-content.active {
+            display: block;
+        }
+
+        @media (max-width: 600px) {
+            .admin-main-tabs {
+                display: grid;
+                grid-template-columns: 1fr;
+            }
+
+            .admin-main-tab {
+                width: 100%;
+                text-align: center;
+            }
+        }
+    </style>
 </head>
 
 <body class="admin-page">
@@ -24,8 +80,8 @@
 
     <main class="admin-main">
         <div class="admin-heading">
-            <h1>Customer work requests</h1>
-            <p>Review the details and photos, then manage submitted work requests.</p>
+            <h1>Admin Dashboard</h1>
+            <p>Manage customer requests, work photos, and business finances.</p>
         </div>
 
         {% with messages = get_flashed_messages() %}
@@ -42,425 +98,554 @@
             <div class="admin-error" role="alert">{{ error }}</div>
         {% endif %}
 
-        <div class="admin-tabs">
-            <button type="button" class="status-tab active" data-filter="Awaiting Review">Awaiting review</button>
-            <button type="button" class="status-tab" data-filter="Accepted">Accepted</button>
-            <button type="button" class="status-tab" data-filter="Completed">Completed</button>
-            <button type="button" class="status-tab" data-filter="Denied">Denied</button>
-            <button type="button" class="status-tab" data-filter="All">All requests</button>
+        <!-- MAIN DASHBOARD TABS -->
+        <div class="admin-main-tabs">
+            <button type="button" class="admin-main-tab active" data-tab="requests">
+                Work Requests
+            </button>
+
+            <button type="button" class="admin-main-tab" data-tab="photos">
+                Work Photos
+            </button>
+
+            <button type="button" class="admin-main-tab" data-tab="finances">
+                Business Finances
+            </button>
         </div>
 
-        {% if requests %}
-            <div class="admin-layout">
-                <aside class="admin-request-list" data-reveal>
-                    <h2>Incoming requests</h2>
+        <!-- ================================= -->
+        <!-- WORK REQUESTS TAB -->
+        <!-- ================================= -->
 
-                    {% for work_request in requests %}
-                        {% set current_status = work_request.get('DisplayStatus', work_request.get('Status', 'Pending')) %}
-                        <button type="button"
-                                class="request-list-card"
-                                data-request-id="{{ work_request.get('RequestID') }}"
-                                data-status="{{ current_status }}">
-                            <div class="request-card-top">
-                                <strong>{{ work_request.get('Service', 'Work request') }}</strong>
-                                <span class="request-arrow">›</span>
-                            </div>
-                            <p>{{ work_request.get('FirstName', '') }} {{ work_request.get('LastName', '') }}</p>
-                            <p>{{ work_request.get('Address', '') }}</p>
-                            <p>Submitted: {{ work_request.get('SubmittedDate', 'Not available') }}</p>
-                            <span class="status-badge {% if current_status in ['Accepted', 'Completed'] %}accepted{% elif current_status == 'Denied' %}denied{% else %}pending{% endif %}">
-                                {% if current_status == 'Pending' %}Awaiting Review{% else %}{{ current_status }}{% endif %}
-                            </span>
-                            {% if work_request.get('Complaint') %}
-                                <span class="complaint-badge">Has complaint</span>
-                            {% endif %}
-                        </button>
-                    {% endfor %}
-                </aside>
+        <div class="admin-tab-content active" id="tab-requests">
 
-                <section class="admin-details">
-                    {% for work_request in requests %}
-                        {% set current_status = work_request.get('DisplayStatus', work_request.get('Status', 'Pending')) %}
-                        <div class="request-detail-panel"
-                             data-request-id="{{ work_request.get('RequestID') }}"
-                             hidden>
-                            {% set complaint = work_request.get('Complaint') %}
-                            {% if complaint %}
-                                <article class="admin-photo-group">
-                                    <h3>Customer complaint</h3>
-                                    <p><strong>Submitted:</strong>
-                                        {% if complaint.get('CreatedAt') and complaint.get('CreatedAt').strftime is defined %}
-                                            {{ complaint.get('CreatedAt').strftime('%b %d, %Y at %I:%M %p') }}
-                                        {% else %}
-                                            Not available
-                                        {% endif %}
-                                    </p>
-                                    <p><strong>Status:</strong> {{ complaint.get('Status', 'Open') }}</p>
-                                    <blockquote>{{ complaint.get('Description', '') }}</blockquote>
-                                    {% if complaint.get('Status', 'Open') | lower != 'resolved' %}
-                                        <form method="POST"
-                                              action="{{ url_for('resolve_job_complaint', request_id=work_request.get('RequestID')) }}">
-                                            <button type="submit" class="accept-button">Mark as resolved</button>
-                                        </form>
-                                    {% endif %}
-                                    {% if complaint.get('Images') %}
-                                        <div class="complaint-images">
-                                            {% for image_index in range(complaint.get('Images') | length) %}
-                                                <img src="{{ url_for('complaint_photo', request_id=work_request.get('RequestID'), image_index=image_index) }}"
-                                                     alt="Photo attached to customer complaint">
-                                            {% endfor %}
-                                        </div>
-                                    {% endif %}
-                                </article>
-                            {% endif %}
+            <div class="admin-heading">
+                <h1>Customer work requests</h1>
+                <p>Review the details and photos, then manage submitted work requests.</p>
+            </div>
 
-                            <div class="details-heading">
-                                <div>
-                                    <h2>Request details</h2>
-                                    <p>Review and manage this customer request.</p>
+            <div class="admin-tabs">
+                <button type="button" class="status-tab active" data-filter="Awaiting Review">Awaiting review</button>
+                <button type="button" class="status-tab" data-filter="Accepted">Accepted</button>
+                <button type="button" class="status-tab" data-filter="Completed">Completed</button>
+                <button type="button" class="status-tab" data-filter="Denied">Denied</button>
+                <button type="button" class="status-tab" data-filter="All">All requests</button>
+            </div>
+
+            {% if requests %}
+                <div class="admin-layout">
+                    <aside class="admin-request-list" data-reveal>
+                        <h2>Incoming requests</h2>
+
+                        {% for work_request in requests %}
+                            {% set current_status = work_request.get('DisplayStatus', work_request.get('Status', 'Pending')) %}
+                            <button type="button"
+                                    class="request-list-card"
+                                    data-request-id="{{ work_request.get('RequestID') }}"
+                                    data-status="{{ current_status }}">
+                                <div class="request-card-top">
+                                    <strong>{{ work_request.get('Service', 'Work request') }}</strong>
+                                    <span class="request-arrow">›</span>
                                 </div>
-                                <div class="details-status">
-                                    <small>Request status</small>
-                                    <span class="status-badge {% if current_status in ['Accepted', 'Completed'] %}accepted{% elif current_status == 'Denied' %}denied{% else %}pending{% endif %}">
-                                        {% if current_status == 'Pending' %}Awaiting Review{% else %}{{ current_status }}{% endif %}
-                                    </span>
-                                </div>
-                            </div>
+                                <p>{{ work_request.get('FirstName', '') }} {{ work_request.get('LastName', '') }}</p>
+                                <p>{{ work_request.get('Address', '') }}</p>
+                                <p>Submitted: {{ work_request.get('SubmittedDate', 'Not available') }}</p>
+                                <span class="status-badge {% if current_status in ['Accepted', 'Completed'] %}accepted{% elif current_status == 'Denied' %}denied{% else %}pending{% endif %}">
+                                    {% if current_status == 'Pending' %}Awaiting Review{% else %}{{ current_status }}{% endif %}
+                                </span>
+                                {% if work_request.get('Complaint') %}
+                                    <span class="complaint-badge">Has complaint</span>
+                                {% endif %}
+                            </button>
+                        {% endfor %}
+                    </aside>
 
-                            <form class="request-edit-form" method="POST"
-                                  action="{{ url_for('update_work_request', request_id=work_request.get('RequestID')) }}">
-                                <div class="details-grid">
-                                    <div class="detail-field">
-                                        <label for="first-{{ loop.index }}">First name</label>
-                                        <input id="first-{{ loop.index }}" type="text" name="FirstName" value="{{ work_request.get('FirstName', '') }}" readonly required>
-                                    </div>
-                                    <div class="detail-field">
-                                        <label for="last-{{ loop.index }}">Last name</label>
-                                        <input id="last-{{ loop.index }}" type="text" name="LastName" value="{{ work_request.get('LastName', '') }}" readonly required>
-                                    </div>
-                                    <div class="detail-field">
-                                        <label for="email-{{ loop.index }}">Email</label>
-                                        <input id="email-{{ loop.index }}" type="email" name="Email" value="{{ work_request.get('Email', '') }}" readonly required>
-                                    </div>
-                                    <div class="detail-field">
-                                        <label for="phone-{{ loop.index }}">Phone number</label>
-                                        <input id="phone-{{ loop.index }}" type="text" name="PhoneNumber" value="{{ work_request.get('PhoneNumber', '') }}" readonly>
-                                    </div>
-                                    <div class="detail-field">
-                                        <label for="service-{{ loop.index }}">Service requested</label>
-                                        <select id="service-{{ loop.index }}" name="Service" disabled required>
-                                            {% for service in ['Powerwashing', 'Yard Clean Up', 'Junk Removal', 'Home Improvement'] %}
-                                                <option value="{{ service }}" {% if work_request.get('Service', '') == service %}selected{% endif %}>{{ service }}</option>
-                                            {% endfor %}
-                                        </select>
-                                    </div>
-                                    <div class="detail-field">
-                                        <label for="date-{{ loop.index }}">Preferred date</label>
-                                        <input id="date-{{ loop.index }}" type="text" name="PreferredDate" value="{{ work_request.get('PreferredDate', '') }}" readonly>
-                                    </div>
-                                    <div class="detail-field">
-                                        <label for="address-{{ loop.index }}">Street address</label>
-                                        <input id="address-{{ loop.index }}" type="text" name="Address" value="{{ work_request.get('Address', '') }}" readonly>
-                                    </div>
-                                    <div class="detail-field">
-                                        <label for="city-{{ loop.index }}">City</label>
-                                        <input id="city-{{ loop.index }}" type="text" name="City" value="{{ work_request.get('City', '') }}" readonly>
-                                    </div>
-                                    <div class="detail-field">
-                                        <label for="state-{{ loop.index }}">State</label>
-                                        <input id="state-{{ loop.index }}" type="text" name="State" value="{{ work_request.get('State', '') }}" readonly required maxlength="2">
-                                    </div>
-                                    <div class="detail-field">
-                                        <label for="zip-{{ loop.index }}">ZIP code</label>
-                                        <input id="zip-{{ loop.index }}" type="text" name="ZipCode" value="{{ work_request.get('ZipCode', '') }}" readonly required maxlength="5">
-                                    </div>
-                                    <div class="detail-field">
-                                        <label for="submitted-{{ loop.index }}">Submitted date</label>
-                                        <input id="submitted-{{ loop.index }}" type="text" value="{{ work_request.get('SubmittedDate', 'Not available') }}" readonly>
-                                    </div>
-                                </div>
-
-                                <div class="detail-description">
-                                    <label for="description-{{ loop.index }}">Additional details</label>
-                                    <textarea id="description-{{ loop.index }}" name="Description" rows="4" readonly>{{ work_request.get('Description', work_request.get('Details', 'No additional details provided.')) }}</textarea>
-                                </div>
-
-                                {% set photos = work_request.get('Photos', []) %}
-                                <div class="detail-photos">
-                                    <h3>Customer photos</h3>
-                                    {% if photos %}
-                                        <div class="photo-grid">
-                                            {% for photo in photos %}
-                                                {% if photo is string %}
-                                                    <a class="request-photo" href="{{ photo }}" target="_blank" rel="noopener">
-                                                        <img src="{{ photo }}" alt="Customer work request photo">
-                                                    </a>
-                                                {% elif photo.get('url') %}
-                                                    <a class="request-photo" href="{{ photo.get('url') }}" target="_blank" rel="noopener">
-                                                        <img src="{{ photo.get('url') }}" alt="Customer work request photo">
-                                                    </a>
-                                                {% endif %}
-                                            {% endfor %}
-                                        </div>
-                                    {% else %}
-                                        <div class="no-photos">No photos were attached to this request.</div>
-                                    {% endif %}
-                                </div>
-
-                                <div class="edit-controls">
-                                    {% if current_status not in ['Denied', 'Completed'] %}
-                                        <button type="button" class="edit-request-button">Edit request</button>
-                                        <button type="submit" class="save-request-button" hidden>Save changes</button>
-                                        <button type="button" class="cancel-edit-button" hidden>Cancel</button>
-                                    {% endif %}
-                                </div>
-                            </form>
-
-                            {% set rid = work_request.get('RequestID') %}
-                            {% set price = work_request.get('PriceCents') %}
-                            {% set paid = work_request.get('PaymentStatus') == 'Paid' %}
-
-                            {% if work_request.get('Status') == 'Accepted' and price is number %}
-                                <div class="payment-panel">
-                                    <div class="payment-summary">
-                                        <div>
-                                            <small>Price</small>
-                                            <strong>{{ price | money }}</strong>
-                                        </div>
-                                        <div>
-                                            <small>Payment</small>
-                                            {% if paid %}
-                                                <span class="status-badge accepted">Paid {{ work_request.get('PaymentMethod', '') | lower }}</span>
-                                            {% elif work_request.get('PaymentMethod') == 'In person' %}
-                                                <span class="status-badge pending">Paying in person</span>
+                    <section class="admin-details">
+                        {% for work_request in requests %}
+                            {% set current_status = work_request.get('DisplayStatus', work_request.get('Status', 'Pending')) %}
+                            <div class="request-detail-panel"
+                                 data-request-id="{{ work_request.get('RequestID') }}"
+                                 hidden>
+                                {% set complaint = work_request.get('Complaint') %}
+                                {% if complaint %}
+                                    <article class="admin-photo-group">
+                                        <h3>Customer complaint</h3>
+                                        <p><strong>Submitted:</strong>
+                                            {% if complaint.get('CreatedAt') and complaint.get('CreatedAt').strftime is defined %}
+                                                {{ complaint.get('CreatedAt').strftime('%b %d, %Y at %I:%M %p') }}
                                             {% else %}
-                                                <span class="status-badge pending">Not paid yet</span>
+                                                Not available
+                                            {% endif %}
+                                        </p>
+                                        <p><strong>Status:</strong> {{ complaint.get('Status', 'Open') }}</p>
+                                        <blockquote>{{ complaint.get('Description', '') }}</blockquote>
+                                        {% if complaint.get('Status', 'Open') | lower != 'resolved' %}
+                                            <form method="POST"
+                                                  action="{{ url_for('resolve_job_complaint', request_id=work_request.get('RequestID')) }}">
+                                                <button type="submit" class="accept-button">Mark as resolved</button>
+                                            </form>
+                                        {% endif %}
+                                        {% if complaint.get('Images') %}
+                                            <div class="complaint-images">
+                                                {% for image_index in range(complaint.get('Images') | length) %}
+                                                    <img src="{{ url_for('complaint_photo', request_id=work_request.get('RequestID'), image_index=image_index) }}"
+                                                         alt="Photo attached to customer complaint">
+                                                {% endfor %}
+                                            </div>
+                                        {% endif %}
+                                    </article>
+                                {% endif %}
+
+                                <div class="details-heading">
+                                    <div>
+                                        <h2>Request details</h2>
+                                        <p>Review and manage this customer request.</p>
+                                    </div>
+                                    <div class="details-status">
+                                        <small>Request status</small>
+                                        <span class="status-badge {% if current_status in ['Accepted', 'Completed'] %}accepted{% elif current_status == 'Denied' %}denied{% else %}pending{% endif %}">
+                                            {% if current_status == 'Pending' %}Awaiting Review{% else %}{{ current_status }}{% endif %}
+                                        </span>
+                                    </div>
+                                </div>
+
+                                <form class="request-edit-form" method="POST"
+                                      action="{{ url_for('update_work_request', request_id=work_request.get('RequestID')) }}">
+                                    <div class="details-grid">
+                                        <div class="detail-field">
+                                            <label for="first-{{ loop.index }}">First name</label>
+                                            <input id="first-{{ loop.index }}" type="text" name="FirstName" value="{{ work_request.get('FirstName', '') }}" readonly required>
+                                        </div>
+                                        <div class="detail-field">
+                                            <label for="last-{{ loop.index }}">Last name</label>
+                                            <input id="last-{{ loop.index }}" type="text" name="LastName" value="{{ work_request.get('LastName', '') }}" readonly required>
+                                        </div>
+                                        <div class="detail-field">
+                                            <label for="email-{{ loop.index }}">Email</label>
+                                            <input id="email-{{ loop.index }}" type="email" name="Email" value="{{ work_request.get('Email', '') }}" readonly required>
+                                        </div>
+                                        <div class="detail-field">
+                                            <label for="phone-{{ loop.index }}">Phone number</label>
+                                            <input id="phone-{{ loop.index }}" type="text" name="PhoneNumber" value="{{ work_request.get('PhoneNumber', '') }}" readonly>
+                                        </div>
+                                        <div class="detail-field">
+                                            <label for="service-{{ loop.index }}">Service requested</label>
+                                            <select id="service-{{ loop.index }}" name="Service" disabled required>
+                                                {% for service in ['Powerwashing', 'Yard Clean Up', 'Junk Removal', 'Home Improvement'] %}
+                                                    <option value="{{ service }}" {% if work_request.get('Service', '') == service %}selected{% endif %}>{{ service }}</option>
+                                                {% endfor %}
+                                            </select>
+                                        </div>
+                                        <div class="detail-field">
+                                            <label for="date-{{ loop.index }}">Preferred date</label>
+                                            <input id="date-{{ loop.index }}" type="text" name="PreferredDate" value="{{ work_request.get('PreferredDate', '') }}" readonly>
+                                        </div>
+                                        <div class="detail-field">
+                                            <label for="address-{{ loop.index }}">Street address</label>
+                                            <input id="address-{{ loop.index }}" type="text" name="Address" value="{{ work_request.get('Address', '') }}" readonly>
+                                        </div>
+                                        <div class="detail-field">
+                                            <label for="city-{{ loop.index }}">City</label>
+                                            <input id="city-{{ loop.index }}" type="text" name="City" value="{{ work_request.get('City', '') }}" readonly>
+                                        </div>
+                                        <div class="detail-field">
+                                            <label for="state-{{ loop.index }}">State</label>
+                                            <input id="state-{{ loop.index }}" type="text" name="State" value="{{ work_request.get('State', '') }}" readonly required maxlength="2">
+                                        </div>
+                                        <div class="detail-field">
+                                            <label for="zip-{{ loop.index }}">ZIP code</label>
+                                            <input id="zip-{{ loop.index }}" type="text" name="ZipCode" value="{{ work_request.get('ZipCode', '') }}" readonly required maxlength="5">
+                                        </div>
+                                        <div class="detail-field">
+                                            <label for="submitted-{{ loop.index }}">Submitted date</label>
+                                            <input id="submitted-{{ loop.index }}" type="text" value="{{ work_request.get('SubmittedDate', 'Not available') }}" readonly>
+                                        </div>
+                                    </div>
+
+                                    <div class="detail-description">
+                                        <label for="description-{{ loop.index }}">Additional details</label>
+                                        <textarea id="description-{{ loop.index }}" name="Description" rows="4" readonly>{{ work_request.get('Description', work_request.get('Details', 'No additional details provided.')) }}</textarea>
+                                    </div>
+
+                                    {% set photos = work_request.get('Photos', []) %}
+                                    <div class="detail-photos">
+                                        <h3>Customer photos</h3>
+                                        {% if photos %}
+                                            <div class="photo-grid">
+                                                {% for photo in photos %}
+                                                    {% if photo is string %}
+                                                        <a class="request-photo" href="{{ photo }}" target="_blank" rel="noopener">
+                                                            <img src="{{ photo }}" alt="Customer work request photo">
+                                                        </a>
+                                                    {% elif photo.get('url') %}
+                                                        <a class="request-photo" href="{{ photo.get('url') }}" target="_blank" rel="noopener">
+                                                            <img src="{{ photo.get('url') }}" alt="Customer work request photo">
+                                                        </a>
+                                                    {% endif %}
+                                                {% endfor %}
+                                            </div>
+                                        {% else %}
+                                            <div class="no-photos">No photos were attached to this request.</div>
+                                        {% endif %}
+                                    </div>
+
+                                    <div class="edit-controls">
+                                        {% if current_status not in ['Denied', 'Completed'] %}
+                                            <button type="button" class="edit-request-button">Edit request</button>
+                                            <button type="submit" class="save-request-button" hidden>Save changes</button>
+                                            <button type="button" class="cancel-edit-button" hidden>Cancel</button>
+                                        {% endif %}
+                                    </div>
+                                </form>
+
+                                {% set rid = work_request.get('RequestID') %}
+                                {% set price = work_request.get('PriceCents') %}
+                                {% set paid = work_request.get('PaymentStatus') == 'Paid' %}
+
+                                {% if work_request.get('Status') == 'Accepted' and price is number %}
+                                    <div class="payment-panel">
+                                        <div class="payment-summary">
+                                            <div>
+                                                <small>Price</small>
+                                                <strong>{{ price | money }}</strong>
+                                            </div>
+                                            <div>
+                                                <small>Payment</small>
+                                                {% if paid %}
+                                                    <span class="status-badge accepted">Paid {{ work_request.get('PaymentMethod', '') | lower }}</span>
+                                                {% elif work_request.get('PaymentMethod') == 'In person' %}
+                                                    <span class="status-badge pending">Paying in person</span>
+                                                {% else %}
+                                                    <span class="status-badge pending">Not paid yet</span>
+                                                {% endif %}
+                                            </div>
+                                        </div>
+                                        {% if not paid %}
+                                            <div class="payment-admin-actions">
+                                                <form class="price-form" method="POST" action="{{ url_for('update_request_price', request_id=rid) }}">
+                                                    <label for="price-{{ loop.index }}">Change price ($)</label>
+                                                    <div class="price-row">
+                                                        <input id="price-{{ loop.index }}" type="text" name="Price" inputmode="decimal"
+                                                               pattern="\$?[0-9,]+(\.[0-9]{1,2})?" value="{{ '%.2f' | format(price / 100) }}" required>
+                                                        <button type="submit" class="secondary-button">Save price</button>
+                                                    </div>
+                                                </form>
+                                                <form method="POST" action="{{ url_for('mark_paid_in_person', request_id=rid) }}">
+                                                    <button type="submit" class="accept-button">Mark {{ price | money }} paid in person</button>
+                                                </form>
+                                            </div>
+                                        {% endif %}
+                                    </div>
+                                {% endif %}
+
+                                {% if not paid %}
+                                    <div class="request-actions">
+                                        <p>{% if work_request.get('Status') == 'Accepted' %}Change this request's status if plans change.{% else %}Enter the price to accept this request, or deny it if you're unable to help.{% endif %}</p>
+                                        <div class="action-buttons">
+                                            {% if work_request.get('Status') != 'Accepted' and current_status != 'Denied' %}
+                                                <form class="accept-form" method="POST" action="{{ url_for('update_work_request_status', request_id=rid) }}">
+                                                    <input type="hidden" name="status" value="Accepted">
+                                                    <label for="accept-price-{{ loop.index }}">Price ($)</label>
+                                                    <div class="price-row">
+                                                        <input id="accept-price-{{ loop.index }}" type="text" name="Price" inputmode="decimal"
+                                                               pattern="\$?[0-9,]+(\.[0-9]{1,2})?" placeholder="0.00"
+                                                               {% if price is number %}value="{{ '%.2f' | format(price / 100) }}"{% endif %} required>
+                                                        <button type="submit" class="accept-button">Accept work</button>
+                                                    </div>
+                                                </form>
+                                            {% endif %}
+                                            {% if work_request.get('Status') != 'Denied' and current_status != 'Completed' %}
+                                                <form method="POST" action="{{ url_for('update_work_request_status', request_id=rid) }}">
+                                                    <input type="hidden" name="status" value="Denied">
+                                                    <button type="submit" class="deny-button">Deny work</button>
+                                                </form>
                                             {% endif %}
                                         </div>
                                     </div>
-                                    {% if not paid %}
-                                        <div class="payment-admin-actions">
-                                            <form class="price-form" method="POST" action="{{ url_for('update_request_price', request_id=rid) }}">
-                                                <label for="price-{{ loop.index }}">Change price ($)</label>
-                                                <div class="price-row">
-                                                    <input id="price-{{ loop.index }}" type="text" name="Price" inputmode="decimal"
-                                                           pattern="\$?[0-9,]+(\.[0-9]{1,2})?" value="{{ '%.2f' | format(price / 100) }}" required>
-                                                    <button type="submit" class="secondary-button">Save price</button>
-                                                </div>
-                                            </form>
-                                            <form method="POST" action="{{ url_for('mark_paid_in_person', request_id=rid) }}">
-                                                <button type="submit" class="accept-button">Mark {{ price | money }} paid in person</button>
-                                            </form>
-                                        </div>
-                                    {% endif %}
-                                </div>
-                            {% endif %}
+                                {% endif %}
 
-                            {% if not paid %}
-                                <div class="request-actions">
-                                    <p>{% if work_request.get('Status') == 'Accepted' %}Change this request's status if plans change.{% else %}Enter the price to accept this request, or deny it if you're unable to help.{% endif %}</p>
-                                    <div class="action-buttons">
-                                        {% if work_request.get('Status') != 'Accepted' and current_status != 'Denied' %}
-                                            <form class="accept-form" method="POST" action="{{ url_for('update_work_request_status', request_id=rid) }}">
-                                                <input type="hidden" name="status" value="Accepted">
-                                                <label for="accept-price-{{ loop.index }}">Price ($)</label>
-                                                <div class="price-row">
-                                                    <input id="accept-price-{{ loop.index }}" type="text" name="Price" inputmode="decimal"
-                                                           pattern="\$?[0-9,]+(\.[0-9]{1,2})?" placeholder="0.00"
-                                                           {% if price is number %}value="{{ '%.2f' | format(price / 100) }}"{% endif %} required>
-                                                    <button type="submit" class="accept-button">Accept work</button>
-                                                </div>
-                                            </form>
-                                        {% endif %}
-                                        {% if work_request.get('Status') != 'Denied' and current_status != 'Completed' %}
-                                            <form method="POST" action="{{ url_for('update_work_request_status', request_id=rid) }}">
-                                                <input type="hidden" name="status" value="Denied">
-                                                <button type="submit" class="deny-button">Deny work</button>
-                                            </form>
-                                        {% endif %}
-                                    </div>
-                                </div>
-                            {% endif %}
-
-                            {% if work_request.get('Status') == 'Accepted' and current_status != 'Completed' %}
-                                <div class="request-actions">
-                                    <p>Mark this job completed when the work is finished.</p>
-                                    <form method="POST" action="{{ url_for('mark_work_request_completed', request_id=rid) }}">
-                                        <button type="submit" class="accept-button">Mark as completed</button>
-                                    </form>
-                                </div>
-                            {% endif %}
-                        </div>
-                    {% endfor %}
-                </section>
-            </div>
-        {% else %}
-            <div class="no-requests">
-                <h2>No work requests yet</h2>
-                <p>Submitted customer requests will appear here.</p>
-            </div>
-        {% endif %}
-
-        <!-- WORK PHOTOS -->
-        <div class="admin-photos" id="work-photos">
-            <div class="admin-photos-heading">
-                <h2>Work photos</h2>
-                <p>Photos you upload here appear on each service's page for customers to see.</p>
-            </div>
-
-            <form class="photo-upload-form" method="POST" enctype="multipart/form-data"
-                  action="{{ url_for('upload_service_photo') }}">
-                <div class="detail-field">
-                    <label for="photo-service">Service</label>
-                    <select id="photo-service" name="Service" required>
-                        <option value="">Choose a service</option>
-                        {% for slug, service in services.items() %}
-                            <option value="{{ service.name }}">{{ service.name }}</option>
-                        {% endfor %}
-                    </select>
-                </div>
-                <div class="detail-field">
-                    <label for="photo-file">Photo (JPG, PNG, or WEBP)</label>
-                    <input id="photo-file" type="file" name="Photo"
-                           accept="image/jpeg,image/png,image/webp" required>
-                </div>
-                <div class="detail-field">
-                    <label for="photo-caption">Caption (optional)</label>
-                    <input id="photo-caption" type="text" name="Caption" maxlength="120"
-                           placeholder="e.g. Driveway before and after">
-                </div>
-                <button type="submit">Upload photo</button>
-            </form>
-
-            {% for slug, service in services.items() %}
-                {% set service_photos = photos | selectattr('Service', 'equalto', service.name) | list %}
-                <div class="admin-photo-group">
-                    <h3>
-                        {{ service.name }}
-                        <small>({{ service_photos | length }})</small>
-                        <a href="{{ url_for('service_page', slug=slug) }}" target="_blank" rel="noopener">View page ›</a>
-                    </h3>
-
-                    {% if service_photos %}
-                        <div class="work-photo-grid">
-                            {% for photo in service_photos %}
-                                <figure class="work-photo">
-                                    <img src="{{ url_for('service_photo', photo_id=photo.PhotoID) }}"
-                                         alt="{{ photo.Caption or service.name ~ ' job' }}" loading="lazy">
-                                    <figcaption>
-                                        <span>{{ photo.Caption or 'No caption' }}</span>
-                                        <form method="POST"
-                                              action="{{ url_for('delete_service_photo', photo_id=photo.PhotoID) }}"
-                                              data-undo="Photo deleted" data-undo-target=".work-photo">
-                                            <button type="submit" class="photo-delete-button">Delete</button>
+                                {% if work_request.get('Status') == 'Accepted' and current_status != 'Completed' %}
+                                    <div class="request-actions">
+                                        <p>Mark this job completed when the work is finished.</p>
+                                        <form method="POST" action="{{ url_for('mark_work_request_completed', request_id=rid) }}">
+                                            <button type="submit" class="accept-button">Mark as completed</button>
                                         </form>
-                                    </figcaption>
-                                </figure>
+                                    </div>
+                                {% endif %}
+                            </div>
+                        {% endfor %}
+                    </section>
+                </div>
+            {% else %}
+                <div class="no-requests">
+                    <h2>No work requests yet</h2>
+                    <p>Submitted customer requests will appear here.</p>
+                </div>
+            {% endif %}
+        </div>
+
+        <!-- ================================= -->
+        <!-- WORK PHOTOS TAB -->
+        <!-- ================================= -->
+
+        <div class="admin-tab-content" id="tab-photos">
+
+            <div class="admin-photos" id="work-photos">
+                <div class="admin-photos-heading">
+                    <h2>Work photos</h2>
+                    <p>Photos you upload here appear on each service's page for customers to see.</p>
+                </div>
+
+                <form class="photo-upload-form" method="POST" enctype="multipart/form-data"
+                      action="{{ url_for('upload_service_photo') }}">
+                    <div class="detail-field">
+                        <label for="photo-service">Service</label>
+                        <select id="photo-service" name="Service" required>
+                            <option value="">Choose a service</option>
+                            {% for slug, service in services.items() %}
+                                <option value="{{ service.name }}">{{ service.name }}</option>
                             {% endfor %}
+                        </select>
+                    </div>
+                    <div class="detail-field">
+                        <label for="photo-file">Photo (JPG, PNG, or WEBP)</label>
+                        <input id="photo-file" type="file" name="Photo"
+                               accept="image/jpeg,image/png,image/webp" required>
+                    </div>
+                    <div class="detail-field">
+                        <label for="photo-caption">Caption (optional)</label>
+                        <input id="photo-caption" type="text" name="Caption" maxlength="120"
+                               placeholder="e.g. Driveway before and after">
+                    </div>
+                    <button type="submit">Upload photo</button>
+                </form>
+
+                {% for slug, service in services.items() %}
+                    {% set service_photos = photos | selectattr('Service', 'equalto', service.name) | list %}
+                    <div class="admin-photo-group">
+                        <h3>
+                            {{ service.name }}
+                            <small>({{ service_photos | length }})</small>
+                            <a href="{{ url_for('service_page', slug=slug) }}" target="_blank" rel="noopener">View page ›</a>
+                        </h3>
+
+                        {% if service_photos %}
+                            <div class="work-photo-grid">
+                                {% for photo in service_photos %}
+                                    <figure class="work-photo">
+                                        <img src="{{ url_for('service_photo', photo_id=photo.PhotoID) }}"
+                                             alt="{{ photo.Caption or service.name ~ ' job' }}" loading="lazy">
+                                        <figcaption>
+                                            <span>{{ photo.Caption or 'No caption' }}</span>
+                                            <form method="POST"
+                                                  action="{{ url_for('delete_service_photo', photo_id=photo.PhotoID) }}"
+                                                  data-undo="Photo deleted" data-undo-target=".work-photo">
+                                                <button type="submit" class="photo-delete-button">Delete</button>
+                                            </form>
+                                        </figcaption>
+                                    </figure>
+                                {% endfor %}
+                            </div>
+                        {% else %}
+                            <p class="admin-photo-empty">No photos yet.</p>
+                        {% endif %}
+                    </div>
+                {% endfor %}
+            </div>
+        </div>
+
+        <!-- ================================= -->
+        <!-- BUSINESS FINANCES TAB -->
+        <!-- ================================= -->
+
+        <div class="admin-tab-content" id="tab-finances">
+
+            <div class="admin-photos admin-expenses" id="expenses">
+                <div class="admin-photos-heading">
+                    <h2>Business finances</h2>
+                    <p>Track money collected from completed jobs, business expenses, and net profit. Only admins can see this.</p>
+                </div>
+
+                {% if finance_error %}
+                    <p class="admin-photo-empty">{{ finance_error }}</p>
+                {% endif %}
+
+                <div class="admin-photo-group">
+                    <h3>Revenue from completed jobs</h3>
+                    <p>Only requests that are both marked completed by the admin and marked paid are included. Revenue is based on the amount actually received.</p>
+                    <div class="expense-totals">
+                        <div class="expense-total" data-odometer-card>
+                            <span>This month</span>
+                            <strong>{{ revenue_summary.month | money }}</strong>
+                            <small>{{ revenue_summary.month_label }}</small>
                         </div>
+                        <div class="expense-total" data-odometer-card>
+                            <span>This year</span>
+                            <strong>{{ revenue_summary.year | money }}</strong>
+                            <small>{{ revenue_summary.year_label }}</small>
+                        </div>
+                        <div class="expense-total" data-odometer-card>
+                            <span>All time</span>
+                            <strong>{{ revenue_summary.all_time | money }}</strong>
+                            <small>{{ revenue_requests | length }} completed and paid job{{ '' if revenue_requests | length == 1 else 's' }}</small>
+                        </div>
+                    </div>
+
+                    <h3>Revenue history <small>({{ revenue_requests | length }} jobs)</small></h3>
+                    {% if revenue_requests %}
+                        <table class="expense-table">
+                            <thead>
+                                <tr>
+                                    <th>Payment date</th>
+                                    <th>Customer</th>
+                                    <th>Service</th>
+                                    <th class="expense-amount">Amount received</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for job in revenue_requests %}
+                                    <tr>
+                                        <td class="expense-date">{{ job.RevenueDateLabel }}</td>
+                                        <td>{{ job.get('FirstName', '') }} {{ job.get('LastName', '') }}</td>
+                                        <td>{{ job.get('Service', 'Work request') }}</td>
+                                        <td class="expense-amount">{{ job.RevenueAmountCents | money }}</td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
                     {% else %}
-                        <p class="admin-photo-empty">No photos yet.</p>
+                        <p class="admin-photo-empty">No completed and paid jobs yet.</p>
                     {% endif %}
                 </div>
-            {% endfor %}
-        </div>
-        <!-- BUSINESS EXPENSES -->
-        <div class="admin-photos admin-expenses" id="expenses">
-            <div class="admin-photos-heading">
-                <h2>Business expenses</h2>
-                <p>Record what the business spends money on. Only admins can see this.</p>
-            </div>
 
-            <div class="expense-totals">
-                <div class="expense-total" data-odometer-card>
-                    <span>This month</span>
-                    <strong data-odometer="expense-month">{{ expense_summary.month | money }}</strong>
-                    <small>{{ expense_summary.month_label }}</small>
-                </div>
-                <div class="expense-total" data-odometer-card>
-                    <span>This year</span>
-                    <strong data-odometer="expense-year">{{ expense_summary.year | money }}</strong>
-                    <small>{{ expense_summary.year_label }}</small>
-                </div>
-                <div class="expense-total" data-odometer-card>
-                    <span>All time</span>
-                    <strong data-odometer="expense-all">{{ expense_summary.all_time | money }}</strong>
-                    <small>{{ expenses | length }} expense{{ '' if expenses | length == 1 else 's' }}</small>
-                </div>
-            </div>
-
-            <form class="photo-upload-form expense-form" method="POST"
-                  action="{{ url_for('add_expense') }}">
-                <div class="detail-field">
-                    <label for="expense-amount">Amount ($)</label>
-                    <input id="expense-amount" type="text" name="Amount" inputmode="decimal"
-                           pattern="\$?[0-9,]+(\.[0-9]{1,2})?" placeholder="0.00" required>
-                </div>
-                <div class="detail-field">
-                    <label for="expense-description">What was it for?</label>
-                    <input id="expense-description" type="text" name="Description" maxlength="200"
-                           placeholder="e.g. Pressure washer hose and nozzles" required>
-                </div>
-                <div class="detail-field">
-                    <label for="expense-date">Date</label>
-                    <input id="expense-date" type="date" name="Date" value="{{ today }}" max="{{ today }}" required>
-                </div>
-                <button type="submit">Add expense</button>
-            </form>
-
-            {% if expense_error %}
-                <p class="admin-photo-empty">{{ expense_error }}</p>
-            {% endif %}
-
-            {% if expense_summary.by_month %}
                 <div class="admin-photo-group">
-                    <h3>Spent per month</h3>
-                    <table class="expense-table">
-                        <thead>
-                            <tr><th>Month</th><th>Expenses</th><th class="expense-amount">Total</th></tr>
-                        </thead>
-                        <tbody>
-                            {% for month in expense_summary.by_month %}
-                                <tr>
-                                    <td>{{ month.label }}</td>
-                                    <td>{{ month.count }}</td>
-                                    <td class="expense-amount">{{ month.total | money }}</td>
-                                </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
+                    <h3>Business expenses</h3>
+                    <p>Record what the business spends money on.</p>
                 </div>
-            {% endif %}
 
-            <div class="admin-photo-group">
-                <h3>All expenses <small>({{ expenses | length }})</small></h3>
-                {% if expenses %}
-                    <table class="expense-table">
-                        <thead>
-                            <tr><th>Date</th><th>Description</th><th class="expense-amount">Amount</th><th><span class="visually-hidden">Delete</span></th></tr>
-                        </thead>
-                        <tbody>
-                            {% for expense in expenses %}
-                                <tr>
-                                    <td class="expense-date">{{ expense.Date }}</td>
-                                    <td>{{ expense.Description }}</td>
-                                    <td class="expense-amount">{{ expense.AmountCents | money }}</td>
-                                    <td class="expense-actions">
-                                        <form method="POST"
-                                              action="{{ url_for('delete_expense', expense_id=expense.ExpenseID) }}"
-                                              data-undo="Expense deleted" data-undo-target="tr">
-                                            <button type="submit" class="photo-delete-button">Delete</button>
-                                        </form>
-                                    </td>
-                                </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                {% else %}
-                    <p class="admin-photo-empty">No expenses yet.</p>
+                <div class="expense-totals">
+                    <div class="expense-total" data-odometer-card>
+                        <span>This month</span>
+                        <strong data-odometer="expense-month">{{ expense_summary.month | money }}</strong>
+                        <small>{{ expense_summary.month_label }}</small>
+                    </div>
+                    <div class="expense-total" data-odometer-card>
+                        <span>This year</span>
+                        <strong data-odometer="expense-year">{{ expense_summary.year | money }}</strong>
+                        <small>{{ expense_summary.year_label }}</small>
+                    </div>
+                    <div class="expense-total" data-odometer-card>
+                        <span>All time</span>
+                        <strong data-odometer="expense-all">{{ expense_summary.all_time | money }}</strong>
+                        <small>{{ expenses | length }} expense{{ '' if expenses | length == 1 else 's' }}</small>
+                    </div>
+                </div>
+
+                <div class="admin-photo-group">
+                    <h3>Net profit</h3>
+                    <p>Revenue minus recorded business expenses. These totals are calculated from the records above.</p>
+                    <div class="expense-totals">
+                        <div class="expense-total">
+                            <span>This month</span>
+                            <strong>{{ (revenue_summary.month - expense_summary.month) | money }}</strong>
+                            <small>{{ revenue_summary.month_label }}</small>
+                        </div>
+                        <div class="expense-total">
+                            <span>This year</span>
+                            <strong>{{ (revenue_summary.year - expense_summary.year) | money }}</strong>
+                            <small>{{ revenue_summary.year_label }}</small>
+                        </div>
+                        <div class="expense-total">
+                            <span>All time</span>
+                            <strong>{{ (revenue_summary.all_time - expense_summary.all_time) | money }}</strong>
+                            <small>Revenue minus expenses</small>
+                        </div>
+                    </div>
+                </div>
+
+                <form class="photo-upload-form expense-form" method="POST"
+                      action="{{ url_for('add_expense') }}">
+                    <div class="detail-field">
+                        <label for="expense-amount">Amount ($)</label>
+                        <input id="expense-amount" type="text" name="Amount" inputmode="decimal"
+                               pattern="\$?[0-9,]+(\.[0-9]{1,2})?" placeholder="0.00" required>
+                    </div>
+                    <div class="detail-field">
+                        <label for="expense-description">What was it for?</label>
+                        <input id="expense-description" type="text" name="Description" maxlength="200"
+                               placeholder="e.g. Pressure washer hose and nozzles" required>
+                    </div>
+                    <div class="detail-field">
+                        <label for="expense-date">Date</label>
+                        <input id="expense-date" type="date" name="Date" value="{{ today }}" max="{{ today }}" required>
+                    </div>
+                    <button type="submit">Add expense</button>
+                </form>
+
+                {% if expense_error %}
+                    <p class="admin-photo-empty">{{ expense_error }}</p>
                 {% endif %}
+
+                {% if expense_summary.by_month %}
+                    <div class="admin-photo-group">
+                        <h3>Spent per month</h3>
+                        <table class="expense-table">
+                            <thead>
+                                <tr>
+                                    <th>Month</th>
+                                    <th>Expenses</th>
+                                    <th class="expense-amount">Total</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for month in expense_summary.by_month %}
+                                    <tr>
+                                        <td>{{ month.label }}</td>
+                                        <td>{{ month.count }}</td>
+                                        <td class="expense-amount">{{ month.total | money }}</td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                {% endif %}
+
+                <div class="admin-photo-group">
+                    <h3>All expenses <small>({{ expenses | length }})</small></h3>
+                    {% if expenses %}
+                        <table class="expense-table">
+                            <thead>
+                                <tr>
+                                    <th>Date</th>
+                                    <th>Description</th>
+                                    <th class="expense-amount">Amount</th>
+                                    <th><span class="visually-hidden">Delete</span></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for expense in expenses %}
+                                    <tr>
+                                        <td class="expense-date">{{ expense.Date }}</td>
+                                        <td>{{ expense.Description }}</td>
+                                        <td class="expense-amount">{{ expense.AmountCents | money }}</td>
+                                        <td class="expense-actions">
+                                            <form method="POST"
+                                                  action="{{ url_for('delete_expense', expense_id=expense.ExpenseID) }}"
+                                                  data-undo="Expense deleted" data-undo-target="tr">
+                                                <button type="submit" class="photo-delete-button">Delete</button>
+                                            </form>
+                                        </td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    {% else %}
+                        <p class="admin-photo-empty">No expenses yet.</p>
+                    {% endif %}
+                </div>
             </div>
         </div>
+
     </main>
 
     <footer class="admin-footer">
@@ -473,9 +658,51 @@
 
     <script>
     document.addEventListener('DOMContentLoaded', () => {
-        const requestCards = Array.from(document.querySelectorAll('.request-list-card'));
-        const detailPanels = Array.from(document.querySelectorAll('.request-detail-panel'));
-        const tabs = Array.from(document.querySelectorAll('.status-tab'));
+
+        // =================================
+        // MAIN DASHBOARD TAB NAVIGATION
+        // =================================
+
+        const mainTabs = Array.from(
+            document.querySelectorAll('.admin-main-tab')
+        );
+
+        const tabContents = Array.from(
+            document.querySelectorAll('.admin-tab-content')
+        );
+
+        mainTabs.forEach(tab => {
+            tab.addEventListener('click', () => {
+                const selectedTab = tab.dataset.tab;
+
+                mainTabs.forEach(item => {
+                    item.classList.toggle('active', item === tab);
+                });
+
+                tabContents.forEach(content => {
+                    content.classList.toggle(
+                        'active',
+                        content.id === `tab-${selectedTab}`
+                    );
+                });
+            });
+        });
+
+        // =================================
+        // WORK REQUEST FILTERING
+        // =================================
+
+        const requestCards = Array.from(
+            document.querySelectorAll('.request-list-card')
+        );
+
+        const detailPanels = Array.from(
+            document.querySelectorAll('.request-detail-panel')
+        );
+
+        const tabs = Array.from(
+            document.querySelectorAll('.status-tab')
+        );
 
         function normalizedStatus(status) {
             if (!status || status === 'Pending' || status === 'Awaiting Review') {
@@ -486,7 +713,10 @@
 
         function selectRequest(requestId) {
             requestCards.forEach(card => {
-                card.classList.toggle('selected', card.dataset.requestId === requestId);
+                card.classList.toggle(
+                    'selected',
+                    card.dataset.requestId === requestId
+                );
             });
 
             detailPanels.forEach(panel => {
@@ -498,8 +728,11 @@
             let firstVisibleCard = null;
 
             requestCards.forEach(card => {
-                const visible = filter === 'All' || normalizedStatus(card.dataset.status) === filter;
+                const visible = filter === 'All' ||
+                    normalizedStatus(card.dataset.status) === filter;
+
                 card.hidden = !visible;
+
                 if (visible && firstVisibleCard === null) {
                     firstVisibleCard = card;
                 }
@@ -514,7 +747,9 @@
         }
 
         requestCards.forEach(card => {
-            card.addEventListener('click', () => selectRequest(card.dataset.requestId));
+            card.addEventListener('click', () => {
+                selectRequest(card.dataset.requestId);
+            });
         });
 
         tabs.forEach(tab => {
@@ -525,17 +760,26 @@
             });
         });
 
+        // =================================
+        // EDIT WORK REQUESTS
+        // =================================
+
         document.querySelectorAll('.request-edit-form').forEach(form => {
             const editButton = form.querySelector('.edit-request-button');
             const saveButton = form.querySelector('.save-request-button');
             const cancelButton = form.querySelector('.cancel-edit-button');
-            const fields = Array.from(form.querySelectorAll('input[name], textarea[name], select[name]'));
+
+            const fields = Array.from(
+                form.querySelectorAll('input[name], textarea[name], select[name]')
+            );
+
             let originalValues = [];
 
             if (!editButton) return;
 
             editButton.addEventListener('click', () => {
                 originalValues = fields.map(field => field.value);
+
                 fields.forEach(field => {
                     if (field.tagName === 'SELECT') {
                         field.disabled = false;
@@ -543,6 +787,7 @@
                         field.readOnly = false;
                     }
                 });
+
                 editButton.hidden = true;
                 saveButton.hidden = false;
                 cancelButton.hidden = false;
@@ -551,18 +796,21 @@
             cancelButton.addEventListener('click', () => {
                 fields.forEach((field, index) => {
                     field.value = originalValues[index];
+
                     if (field.tagName === 'SELECT') {
                         field.disabled = true;
                     } else {
                         field.readOnly = true;
                     }
                 });
+
                 editButton.hidden = false;
                 saveButton.hidden = true;
                 cancelButton.hidden = true;
             });
         });
 
+        // Initially show requests awaiting review
         applyFilter('Awaiting Review');
     });
     </script>
